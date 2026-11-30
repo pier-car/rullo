@@ -1,0 +1,31 @@
+{
+  "name": "rullo",
+  "productName": "Rullo",
+  "version": "0.0.0",
+  "description": "Allenamenti sul rullo: watt, allenamenti del coach, statistiche.",
+  "author": "Rullo",
+  "license": "UNLICENSED",
+  "homepage": "https://pier-car.github.io/rullo/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pier-car/rullo.git"
+  },
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "prepare-app": "node scripts/prepare.js",
+    "start": "node scripts/prepare.js && electron .",
+    "test": "node test/paths.test.js && node test/desktop.test.js",
+    "dist": "node scripts/prepare.js && electron-builder --publish never",
+    "dist:win": "node scripts/prepare.js && electron-builder --win --x64 --publish never",
+    "dist:mac": "node scripts/prepare.js && electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.65.1"
+  }
+}
