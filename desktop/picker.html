@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Scegli il dispositivo</title>
+<style>
+  :root { color-scheme: dark; --bg:#0A1120; --surface:#131d33; --line:#26334f; --ink:#EAF0FA; --muted:#93a1bd; --accent:#E9B32A; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; padding: 20px; gap: 12px; user-select: none; }
+  h1 { font-size: 20px; margin: 0; }
+  .hint { color: var(--muted); margin: 0; font-size: 14px; }
+  ul { list-style: none; margin: 0; padding: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+  li button { width: 100%; text-align: left; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  li button:hover, li button:focus-visible { border-color: var(--accent); outline: none; }
+  li small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; margin-top: 2px; }
+  .empty { color: var(--muted); padding: 18px 4px; text-align: center; }
+  .scan { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: r 0.9s linear infinite; flex: none; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .row { display: flex; justify-content: flex-end; }
+  .btn { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+  .btn:hover, .btn:focus-visible { border-color: var(--accent); outline: none; }
+</style>
+</head>
+<body>
+  <h1>Scegli il dispositivo</h1>
+  <div class="scan"><span class="spin"></span><span id="state">In ricerca…</span></div>
+  <ul id="list" aria-label="Dispositivi Bluetooth trovati"></ul>
+  <p class="hint">Non lo vedi? Pedala qualche giro per svegliare il rullo e chiudi le altre app che lo usano.</p>
+  <div class="row"><button class="btn" id="cancel">Annulla</button></div>
+<script>
+  const list = document.getElementById('list'), state = document.getElementById('state');
+  function render(devices) {
+    list.textContent = '';
+    if (!devices.length) {
+      const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'Nessun dispositivo trovato per ora.'; list.appendChild(li);
+      state.textContent = 'In ricerca…'; return;
+    }
+    state.textContent = 'In ricerca… ' + devices.length + (devices.length === 1 ? ' dispositivo trovato' : ' dispositivi trovati');
+    for (const d of devices) {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.textContent = d.name; b.dataset.id = d.id;
+      if (d.detail) { const s = document.createElement('small'); s.textContent = d.detail; b.appendChild(s); }
+      b.addEventListener('click', () => pickerApi.select(d.id));
+      li.appendChild(b); list.appendChild(li);
+    }
+  }
+  pickerApi.onDevices(render);
+  document.getElementById('cancel').addEventListener('click', () => pickerApi.cancel());
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') pickerApi.cancel(); });
+  render([]);
+  pickerApi.ready();
+</script>
+</body>
+</html>

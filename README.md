@@ -19,6 +19,7 @@ https://pier-car.github.io/rullo/
 | `src/build.py` | unisce i tre file in `index.html` |
 | `src/strava-worker.js`, `src/STRAVA_SETUP.md` | servizio Cloudflare e guida per Strava (facoltativi) |
 | `src/test/` | prove automatiche con rullo, cardio e sensore simulati |
+| `desktop/` | app per Windows e Mac (Electron): vedi “App desktop” |
 
 ## Modificare e provare
 
@@ -28,3 +29,14 @@ bash src/test/run.sh          # tutte le prove (serve Python con Playwright e No
 ```
 
 Dopo una modifica alzare `APP_VERSION` in `src/app.js` e `CACHE` in `sw.js`, così i telefoni scaricano la versione nuova.
+
+## App desktop
+
+Rullo esiste anche come programma da installare su Windows (e Mac). Funziona senza rete e ha lo stesso `index.html` della versione web, che resta pubblicata come prima.
+
+- **Scaricare:** pagina [Releases](https://github.com/pier-car/rullo/releases) → `Rullo-Setup-X.exe` (installazione per singolo utente, senza diritti di amministratore) oppure `Rullo-X-portable.exe` (un solo file, senza installare). Mac: il `.dmg` giusto (`arm64` = chip Apple, `x64` = Intel).
+- **Primo avvio:** Windows può mostrare SmartScreen (Ulteriori informazioni → Esegui comunque); su Mac tasto destro → Apri. Le app non sono firmate. Dettagli, anche su cosa fare se l'azienda blocca il programma: [desktop/README.md](desktop/README.md). Per chi non è tecnica: [desktop/ISTRUZIONI.md](desktop/ISTRUZIONI.md).
+- **Dati:** restano nella cartella dell'app e sono separati dal browser; si portano con Esporta/Importa backup dal Profilo.
+- **Aggiornamenti:** su Windows (versione installata) in automatico e in silenzio; su Mac e nella versione portatile compare un avviso con il link alle Release.
+- **Ricostruire:** `python3 src/build.py && cd desktop && npm ci && npm run dist` (i pacchetti finiscono in `desktop/dist/`).
+- **Pubblicare una versione:** alzare `APP_VERSION`, ricompilare, fare il merge su `main` e creare il tag con lo stesso numero (`git tag v2.5.0 && git push origin v2.5.0`): il flusso `desktop.yml` costruisce e allega i file alla Release. Il tag deve coincidere con `APP_VERSION`.

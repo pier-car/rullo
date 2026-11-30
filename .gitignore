@@ -4,3 +4,6 @@ src/test/*.png
 src/test/*.fit
 src/test/backup*.json
 _site/
+desktop/node_modules/
+desktop/dist/
+desktop/app/

@@ -21,7 +21,7 @@ Oggi l’allenamento migliore è quello che hai voglia di fare.`
    clientId:  l'ID dell'app Strava creata dall'atleta */
 const STRAVA = { workerUrl: '', clientId: '' };
 /* ================================================================ */
-const APP_VERSION = '2.4';
+const APP_VERSION = '2.5';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -171,6 +171,7 @@ function beep(freq = 880, dur = 0.12) {
   } catch (e) { }
 }
 async function keepAwake(on) {
+  if (window.rulloDesktop) { try { window.rulloDesktop.keepAwake(on); } catch (e) { } }   // app per computer: lo schermo lo tiene acceso il programma
   try {
     if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
     if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
@@ -1282,7 +1283,7 @@ function coachText(sess, sum) {
 async function shareFile(blob, name) {
   const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    if (!window.rulloDesktop && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -1324,7 +1325,7 @@ async function openSession(id, justSaved) {
         const text = coachText(sess, sum);
         const phone = (S.profile.coachPhone || '').replace(/[^\d]/g, '');
         if (phone) { location.href = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`; return; }
-        try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+        try { if (!window.rulloDesktop && navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
         try { await navigator.clipboard.writeText(text); toast('Riepilogo copiato: incollalo nella chat del coach'); } catch (e) { location.href = `https://wa.me/?text=${encodeURIComponent(text)}`; }
       };
       el.querySelector('#delS').onclick = async () => {
@@ -1670,6 +1671,7 @@ function maybeWelcome() {
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; const b = $('pInstall'); if (b) b.hidden = false; });
 function registerSW() {
+  if (window.rulloDesktop) return;                        // app per computer: i file sono già nel pacchetto, niente service worker
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || local)) {
     navigator.serviceWorker.register('sw.js').catch(e => logEvent('app', 'service worker: ' + e.message));
@@ -1689,6 +1691,24 @@ function bindKeys() {
   });
 }
 
+/* ---------- App per computer (solo se il programma espone window.rulloDesktop) ---------- */
+function desktopSetup() {
+  if (!window.rulloDesktop) return;
+  document.querySelectorAll('#pInstall, .section.help h3:first-child, .section.help ul:first-of-type').forEach(e => { e.style.display = 'none'; });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  // Archivio vuoto: l’app del browser ha dati separati, spiega come portarli qui (una volta sola)
+  if (store.get('desktopHint', false)) return;
+  if (store.get('welcomed', false) || store.get('sessions', []).length) { store.set('desktopHint', true); return; }
+  const t = setInterval(() => {
+    if (document.querySelector('.welcome')) return;
+    clearInterval(t); store.set('desktopHint', true);
+    sheet(`<h2>Hai già dei dati?</h2><p>Hai già allenamenti nell’app del browser? Aprila, fai il backup dal Profilo, poi importalo qui.</p>
+      <p class="muted">Nell’app del browser: Profilo › “Esporta backup”. Qui: Profilo › “Importa backup”.</p>
+      <div class="row"><button class="btn primary" id="dhOk">Ho capito</button></div>`,
+      { onMount: (el, close) => { el.querySelector('#dhOk').onclick = close; } });
+  }, 800);
+}
+
 /* ---------- Avvio ---------- */
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
@@ -1704,6 +1724,7 @@ function init() {
   else if (IS_IOS && !navigator.bluetooth) { R.banner = { text: 'Su iPhone il rullo si collega solo da Bluefy. Se ce l’hai già, apri questo indirizzo lì; altrimenti tocca qui per vedere come.', kind: 'warn', ios: true }; logEvent('app', 'iPhone senza Bluetooth: consigliata Bluefy'); }
   $('banner').onclick = () => { if (R.banner && R.banner.ios) bluefySheet(); };
   showView('ride');
+  desktopSetup();
   maybeWelcome();
   Strava.handleRedirect().then(() => { Strava.render(); Strava.sync({ quiet: true }); });
   window.addEventListener('online', () => Strava.sync({ quiet: true }));
