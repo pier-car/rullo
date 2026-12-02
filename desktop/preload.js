@@ -5,5 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('rulloDesktop', {
   platform: process.platform,
   // tiene acceso lo schermo durante un allenamento (true) e lo rilascia alla fine (false)
-  keepAwake: on => ipcRenderer.send('rullo:keep-awake', !!on)
+  keepAwake: on => ipcRenderer.send('rullo:keep-awake', !!on),
+  // salva in PDF il report aperto (foglio A4) con la finestra «Salva con nome»
+  printPdf: name => ipcRenderer.invoke('rullo:print-pdf', String(name))
 });

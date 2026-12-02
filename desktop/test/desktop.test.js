@@ -154,10 +154,26 @@ const mainPage = async app => {
   sv = await first.evaluate(() => global.__save); assert.strictEqual(sv.opts.length, 2);
   const bk = path.join(tmp, path.basename(sv.opts[1].defaultPath)); assert(/^backup_rullo_.*\.json$/.test(path.basename(bk)));
   assert.strictEqual(JSON.parse(fs.readFileSync(bk, 'utf8')).app, 'rullo'); step('backup .json passa dalla stessa finestra', path.basename(bk));
+  // report per il coach: in desktop il PDF si salva dalla finestra "Salva con nome"
+  await page.evaluate(async () => {
+    const st = Core.expand([{ t: 'steady', d: 120, p: 0.5 }, { t: 'steady', d: 60, p: 1.0 }]); const D = { t: [], p: [], c: [], h: [], v: [], d: [], g: [], st: [] }; let t = 0;
+    st.forEach((s, i) => { for (let k = 0; k < s.d; k++) { const g = Math.round(Core.stepTarget(s, 0, 150)); D.t.push(t++); D.p.push(g); D.c.push(90); D.h.push(null); D.v.push(30); D.d.push(t * 8); D.g.push(g); D.st.push(i); } });
+    await persistSession({ id: 's-pdf', start: Date.now(), name: 'Prova PDF', ftp: 150, cadEst: false, data: D, events: [], steps: st.map(s => ({ label: s.label, d: s.d, a: s.a, b: s.b, abs: false, free: false })) });
+    await openSession('s-pdf');
+  });
+  await page.waitForSelector('#shRep'); await page.click('#shRep'); await page.waitForSelector('.rp');
+  assert.strictEqual((await page.innerText('#rpPrint')).trim(), 'Salva PDF');
+  await page.click('#rpPrint'); await sleep(2500);
+  sv = await first.evaluate(() => global.__save); const pdfOpt = sv.opts[sv.opts.length - 1];
+  assert(/_report\.pdf$/.test(pdfOpt.defaultPath) && pdfOpt.filters[0].extensions[0] === 'pdf', JSON.stringify(pdfOpt));
+  const pdfFile = path.join(tmp, path.basename(pdfOpt.defaultPath)); const pdfBytes = fs.readFileSync(pdfFile);
+  assert(pdfBytes.slice(0, 5).toString() === '%PDF-' && pdfBytes.length > 5000, 'PDF non valido');
+  step('report: «Salva PDF» scrive un PDF dalla finestra Salva con nome', `${path.basename(pdfFile)} ${pdfBytes.length} byte`);
+  await page.evaluate(() => document.querySelectorAll('.sheet-wrap').forEach(e => e.remove()));
   // annullo il salvataggio: nessun file, nessun avviso
   await first.evaluate(({ dialog }) => { dialog.showSaveDialogSync = () => undefined; });
   await page.evaluate(() => { shareFile(new Blob(['x']), 'annullato.fit'); }); await sleep(800);
-  assert(!fs.existsSync(path.join(tmp, 'annullato.fit'))); assert.strictEqual((await first.evaluate(() => global.__save)).msgs.length, 2); step('salvataggio annullato: nessun file');
+  assert(!fs.existsSync(path.join(tmp, 'annullato.fit'))); assert.strictEqual((await first.evaluate(() => global.__save)).msgs.length, 3); step('salvataggio annullato: nessun file');
 
   // 6. Schermo acceso (powerSaveBlocker)
   const active = () => first.evaluate(({ powerSaveBlocker }) => { const a = []; for (let id = 0; id < 40; id++) if (powerSaveBlocker.isStarted(id)) a.push(id); return a; });

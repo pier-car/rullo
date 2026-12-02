@@ -6,6 +6,7 @@ https://pier-car.github.io/rullo/
 - Mac, PC e Android: Chrome o Edge. iPhone: app gratuita Bluefy.
 - Rullo FTMS (ERG e pendenza), cardio Bluetooth (COROS in “Trasmetti FC”), sensore di cadenza Bluetooth.
 - Allenamenti del coach da CoachPeaking (.zwo), statistiche, file .FIT, invio facoltativo a Strava → CoachPeaking.
+- Dal dettaglio di ogni allenamento: messaggio per il coach e **Report per il coach** (programma contro eseguito, di una pagina A4, da salvare in PDF con «Stampa» → «Salva come PDF»).
 
 ## Struttura
 
@@ -14,7 +15,7 @@ https://pier-car.github.io/rullo/
 | `index.html` | l’app compilata (non modificarla a mano: si rigenera) |
 | `sw.js`, `manifest.webmanifest`, `icon-*.png` | funzionamento offline e installazione |
 | `src/app.js` | interfaccia e logica dell’app (in cima: messaggio di benvenuto e configurazione Strava) |
-| `src/core.js` | Bluetooth, allenamenti, statistiche, file FIT |
+| `src/core.js` | Bluetooth, allenamenti, statistiche, file FIT, confronto programma/eseguito (`Core.analyze`, usato da messaggio e report) |
 | `src/template.html` | pagina e stili |
 | `src/build.py` | unisce i tre file in `index.html` |
 | `src/strava-worker.js`, `src/STRAVA_SETUP.md` | servizio Cloudflare e guida per Strava (facoltativi) |

@@ -7,3 +7,4 @@ _site/
 desktop/node_modules/
 desktop/dist/
 desktop/app/
+src/test/*.pdf

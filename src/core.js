@@ -188,12 +188,15 @@ const Core = (() => {
     return null;
   }
 
-  function estimate(steps, ftp) {
-    const arr = [];
-    for (const s of steps) for (let t = 0; t < s.d; t++) arr.push(s.free ? 0.5 * ftp : stepTarget(s, t, ftp));
+  function estimateSeries(arr, ftp) {
     const n = normPower(arr) || 0;
     const IF = n / ftp, dur = arr.length;
     return { dur, IF, tss: dur / 3600 * IF * IF * 100 };
+  }
+  function estimate(steps, ftp) {
+    const arr = [];
+    for (const s of steps) for (let t = 0; t < s.d; t++) arr.push(s.free ? 0.5 * ftp : stepTarget(s, t, ftp));
+    return estimateSeries(arr, ftp);
   }
 
   const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : null; };
@@ -336,6 +339,108 @@ const Core = (() => {
     };
   }
 
+  /* ---------- Programma contro eseguito ---------- */
+  // Un solo posto per i calcoli: li usano sia il messaggio per il coach sia il report.
+  const EASY_LABEL = /^(Riscaldamento|Defaticamento|Recupero|Libero|Giro)/i;
+  const SETTLE_LIMIT = 60, SETTLE_LONG = 10, SETTLE_SHORT = 3;       // secondi di "salita del rullo" ignorati
+  const settleSecs = d => d >= SETTLE_LIMIT ? SETTLE_LONG : SETTLE_SHORT;
+  const baseLabel = l => String(l || '').replace(/\s+\d+\/\d+$/, '');
+  const rnd = v => Math.round(v);
+  const fmtT = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const durLabel = s => { s = Math.round(s); return s < 60 ? `${s}″` : (s % 60 ? `${Math.floor(s / 60)}′${String(s % 60).padStart(2, '0')}″` : `${s / 60}′`); };
+  const meanOf = a => { a = a.filter(v => v != null && isFinite(v)); return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; };
+
+  // Confronta il programma (D.g, watt obiettivo di ogni secondo) con i watt eseguiti.
+  // Un "gruppo" raccoglie i blocchi intensi uguali (stessa etichetta, obiettivo e durata): 12 sprint da 10″ = un gruppo.
+  function analyze(sess, profile, sum) {
+    sum = sum || summarize(sess, profile);
+    const D = sess.data, ftp = sum.ftp, n = D.t.length, steps = sess.steps || [];
+    const p = D.p.map(v => v || 0), g = D.g || [];
+    const hasProgram = !!(steps.length && g.some(v => v != null) && sum.laps.length);
+    const out = { ftp, hasProgram, groups: [], compliance: null, load: null, events: describeEvents(sess), eventsRecorded: Array.isArray(sess.events),
+      settle: { limit: SETTLE_LIMIT, long: SETTLE_LONG, short: SETTLE_SHORT } };
+    if (!hasProgram) return out;
+    const byKey = new Map();
+    let inR = 0, counted = 0;
+    for (const l of sum.laps) {
+      const st = l.step != null && l.step >= 0 ? steps[l.step] : null;
+      if (!st || l.target == null) continue;
+      const plannedD = st.d || l.dur, settle = settleSecs(plannedD);
+      const a0 = l.from + Math.min(settle, l.dur - 1);
+      let lapIn = 0, lapN = 0;
+      for (let i = a0; i <= l.to; i++) { const t = g[i]; if (t != null && t > 0) { lapN++; if (Math.abs(p[i] - t) <= 0.05 * t) lapIn++; } }
+      inR += lapIn; counted += lapN;
+      const label = baseLabel(l.label);
+      // intensità del blocco secondo il programma (se salvato), altrimenti secondo l'obiettivo registrato
+      const planW = st.a != null && !st.free ? (stepTarget(st, 0, ftp) + stepTarget(st, st.d, ftp)) / 2 : l.target;
+      const work = !EASY_LABEL.test(label) && (/^(Sprint|Anaerobico)/i.test(label) || planW >= 0.75 * ftp);
+      if (!work) continue;
+      const trunc = l.dur < 0.8 * plannedD;
+      const key = `${label}|${rnd(l.target)}|${plannedD}|${trunc ? 1 : 0}`;
+      let grp = byKey.get(key);
+      if (!grp) { grp = { key, label, d: plannedD, trunc, short: plannedD < 30, laps: [], from: l.from }; byKey.set(key, grp); }
+      const t90 = (() => { for (let k = 0; k < l.dur; k++) { const t = g[l.from + k]; if (t != null && p[l.from + k] >= 0.9 * t) return k; } return null; })();
+      let stab = null;
+      if (plannedD >= 30) {
+        const s0 = l.from + Math.min(settle, l.dur), len = l.to + 1 - s0;
+        if (len >= 10) { const mid = s0 + Math.floor(len / 2); stab = meanOf(p.slice(mid, l.to + 1)) - meanOf(p.slice(s0, mid)); }
+      }
+      grp.laps.push({ from: l.from, avgP: l.avgP, maxP: l.maxP, target: l.target, t90, stab, inR: lapIn, inN: lapN,
+        h: meanOf(D.h.slice(l.from, l.to + 1).filter(v => v > 0)), c: meanOf(D.c.slice(l.from, l.to + 1).filter(v => v > 0)) });
+    }
+    out.groups = [...byKey.values()].map(gr => {
+      const L = gr.laps, nrep = L.length, avgP = meanOf(L.map(x => x.avgP)), target = meanOf(L.map(x => x.target));
+      const inN = L.reduce((a, x) => a + x.inN, 0);
+      const reached = L.filter(x => x.t90 != null);
+      return { key: gr.key, label: gr.label, d: gr.d, trunc: gr.trunc, short: gr.short, n: nrep, from: gr.from,
+        target, avgP, maxP: Math.max(...L.map(x => x.maxP)), diff: avgP - target, diffPct: target ? (avgP - target) / target * 100 : null,
+        inRangePct: inN ? L.reduce((a, x) => a + x.inR, 0) / inN * 100 : null,
+        stab: meanOf(L.map(x => x.stab)),
+        reps: L.map(x => ({ avgP: x.avgP, maxP: x.maxP, t90: x.t90 })),
+        t90: reached.length ? meanOf(reached.map(x => x.t90)) : null, t90Miss: nrep - reached.length,
+        drop: nrep >= 2 && L[0].avgP > 0 ? (L[0].avgP - L[nrep - 1].avgP) / L[0].avgP * 100 : null,
+        avgH: meanOf(L.map(x => x.h)), avgC: meanOf(L.map(x => x.c)) };
+    }).sort((a, b) => a.from - b.from);
+    out.compliance = { pct: counted ? inR / counted * 100 : null, secs: counted, inSecs: inR };
+    // carico previsto: dal programma se salvato per intero, altrimenti dagli obiettivi registrati
+    const fullSteps = steps.length && steps.every(s => s.a != null || s.free);
+    const planned = fullSteps ? estimate(steps, ftp) : estimateSeries(g.map(v => v == null ? 0.5 * ftp : v), ftp);
+    planned.np = planned.IF * ftp; planned.source = fullSteps ? 'programma' : 'obiettivi registrati';
+    out.load = { planned, actual: { dur: sum.dur, np: sum.np, IF: sum.IF, tss: sum.tss } };
+    return out;
+  }
+
+  // Modifiche e interruzioni registrate durante l'allenamento (sess.events); le sessioni vecchie non le hanno.
+  function describeEvents(sess) {
+    const ev = Array.isArray(sess.events) ? sess.events : [];
+    const out = [];
+    for (const e of ev) {
+      const at = e.at || 0;
+      if (e.k === 'resume' && e.dur >= 15) out.push({ at, text: `Pausa di ${durLabel(e.dur)} al minuto ${fmtT(at)}` });
+      else if (e.k === 'offset' && e.v) out.push({ at, text: `Blocco ${e.label || ''} (${fmtT(at)}): ${e.v > 0 ? '+' : '−'}${Math.abs(e.v)} W rispetto al programma`.replace('Blocco  (', 'Blocco (') });
+      else if (e.k === 'intensity') out.push({ at, text: e.v === 100 ? `Intensità riportata al 100% dal minuto ${fmtT(at)}` : `Intensità portata al ${e.v}% dal minuto ${fmtT(at)}` });
+      else if (e.k === 'mode') out.push({ at, text: `Modalità ${e.v === 'erg' ? 'ERG' : 'pendenza'} dal minuto ${fmtT(at)}` });
+      else if (e.k === 'rescue') out.push({ at, text: e.on ? `Protezione ERG attivata al minuto ${fmtT(at)} (watt dimezzati)` : `Protezione ERG disattivata al minuto ${fmtT(at)}` });
+      else if (e.k === 'skip') out.push({ at, text: `Blocco ${e.label || ''} saltato al minuto ${fmtT(at)}`.replace('Blocco  saltato', 'Blocco saltato') });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+
+  // Una riga per gruppo di blocchi, adatta al messaggio per il coach.
+  function workLines(an, cadEst) {
+    return (an.groups || []).map(g => {
+      const name = `${g.label} ${durLabel(g.d)}${g.n > 1 ? ` ×${g.n}` : ''}${g.trunc ? ' (interrotto)' : ''}`;
+      if (g.short) {
+        let s = `${name}: media ${rnd(g.avgP)} W, picco ${rnd(g.maxP)} W (obiettivo ${rnd(g.target)} W)`;
+        if (g.t90 != null) s += `, 90% in ${rnd(g.t90)}″` + (g.t90Miss ? ` (mancato ${g.t90Miss} volte su ${g.n})` : '');
+        else s += ', 90% non raggiunto';
+        if (g.drop != null && Math.abs(g.drop) >= 0.5) s += `, ${g.drop > 0 ? 'calo' : 'aumento'} ${Math.abs(rnd(g.drop))}% sull’ultima`;
+        return s;
+      }
+      return `${name}: media ${rnd(g.avgP)} W (obiettivo ${rnd(g.target)} W)` + (g.avgH ? `, ${rnd(g.avgH)} bpm` : '') + (g.avgC != null ? `, ${rnd(g.avgC)} rpm${cadEst ? ' (stimata)' : ''}` : '');
+    });
+  }
+
   /* ---------- Export FIT (Garmin Flexible & Interoperable Data Transfer) ---------- */
   const FIT_EPOCH = 631065600;
   const CRC_T = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400];
@@ -420,7 +525,7 @@ const Core = (() => {
   }
 
   return { UUID, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
-    ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate,
+    ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
