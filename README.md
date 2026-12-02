@@ -6,6 +6,7 @@ https://pier-car.github.io/rullo/
 - Mac, PC e Android: Chrome o Edge. iPhone: app gratuita Bluefy.
 - Rullo FTMS (ERG e pendenza), cardio Bluetooth (COROS in “Trasmetti FC”), sensore di cadenza Bluetooth.
 - Allenamenti del coach da CoachPeaking (.zwo), statistiche, file .FIT, invio facoltativo a Strava → CoachPeaking.
+- Dal dettaglio di ogni allenamento c'è **Manda al coach**: una guida in tre passaggi (salva il .FIT, caricalo su COROS Training Hub, controlla su CoachPeaking) oppure l'invio diretto (condivisione del telefono o bozza email). Gli indirizzi stanno in `COACH_LINKS` in cima a `src/app.js`. L'app non può verificare l'arrivo: il segno «Al coach» lo mette l'atleta. Se di solito usa il cardio e parte senza, compare un avviso.
 - Dal dettaglio di ogni allenamento: messaggio per il coach e **Report per il coach** (programma contro eseguito, di una pagina A4, da salvare in PDF con «Stampa» → «Salva come PDF»).
 
 ## Struttura

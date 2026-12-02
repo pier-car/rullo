@@ -170,10 +170,22 @@ const mainPage = async app => {
   assert(pdfBytes.slice(0, 5).toString() === '%PDF-' && pdfBytes.length > 5000, 'PDF non valido');
   step('report: «Salva PDF» scrive un PDF dalla finestra Salva con nome', `${path.basename(pdfFile)} ${pdfBytes.length} byte`);
   await page.evaluate(() => document.querySelectorAll('.sheet-wrap').forEach(e => e.remove()));
+  // "Manda al coach": salvataggio dalla finestra Salva con nome e link nel browser predefinito
+  await first.evaluate(({ shell }) => { global.__ext2 = []; shell.openExternal = async u => { global.__ext2.push(u); }; });
+  await page.evaluate(() => openSession('s-pdf')); await page.waitForSelector('#shCoach'); await page.click('#shCoach'); await page.waitForSelector('#cbSave');
+  const nSave = (await first.evaluate(() => global.__save)).opts.length;
+  await page.click('#cbSave'); await sleep(1500);
+  sv = await first.evaluate(() => global.__save);
+  assert.strictEqual(sv.opts.length, nSave + 1); assert(/\.fit$/.test(sv.opts[nSave].defaultPath));
+  await page.click('#cbCoros'); await page.click('#cbCp'); await sleep(600);
+  assert.deepStrictEqual(await first.evaluate(() => global.__ext2), ['https://t.coros.com/', 'https://www.coachpeaking.com/']);
+  assert.strictEqual(first.windows().length, 1);
+  step('Manda al coach: .FIT dalla finestra Salva con nome, link COROS e CoachPeaking nel browser esterno');
+  await page.evaluate(() => document.querySelectorAll('.sheet-wrap').forEach(e => e.remove()));
   // annullo il salvataggio: nessun file, nessun avviso
   await first.evaluate(({ dialog }) => { dialog.showSaveDialogSync = () => undefined; });
   await page.evaluate(() => { shareFile(new Blob(['x']), 'annullato.fit'); }); await sleep(800);
-  assert(!fs.existsSync(path.join(tmp, 'annullato.fit'))); assert.strictEqual((await first.evaluate(() => global.__save)).msgs.length, 3); step('salvataggio annullato: nessun file');
+  assert(!fs.existsSync(path.join(tmp, 'annullato.fit'))); assert.strictEqual((await first.evaluate(() => global.__save)).msgs.length, 4); step('salvataggio annullato: nessun file');
 
   // 6. Schermo acceso (powerSaveBlocker)
   const active = () => first.evaluate(({ powerSaveBlocker }) => { const a = []; for (let id = 0; id < 40; id++) if (powerSaveBlocker.isStarted(id)) a.push(id); return a; });
