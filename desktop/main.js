@@ -194,13 +194,25 @@ function setupSession(ses) {
     });
     if (!target) { item.cancel(); return; }
     item.setSavePath(target);
-    item.once('done', (_ev, state) => {
-      if (state !== 'completed') return;
-      dialog.showMessageBox(parent, { type: 'info', title: 'Rullo', message: 'File salvato', detail: target, buttons: ['Mostra nella cartella', 'Chiudi'], defaultId: 0, cancelId: 1, noLink: true })
-        .then(r => { if (r.response === 0) shell.showItemInFolder(target); }, () => { });
-    });
+    item.once('done', (_ev, state) => { if (state === 'completed') afterSave(parent, target); });
   });
 }
+function afterSave(parent, target) {
+  dialog.showMessageBox(parent, { type: 'info', title: 'Rullo', message: 'File salvato', detail: target, buttons: ['Mostra nella cartella', 'Chiudi'], defaultId: 0, cancelId: 1, noLink: true })
+    .then(r => { if (r.response === 0) shell.showItemInFolder(target); }, () => { });
+}
+// Report per il coach: la pagina è già in "modalità stampa" (foglio A4); qui la si trasforma in PDF e si salva con la stessa finestra.
+ipcMain.handle('rullo:print-pdf', async (e, name) => {
+  if (!fromApp(e)) throw new Error('richiesta non consentita');
+  const parent = BrowserWindow.fromWebContents(e.sender) || mainWin;
+  const base = path.basename(String(name || 'report')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'report';
+  const data = await e.sender.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true });
+  const target = dialog.showSaveDialogSync(parent, { title: 'Salva con nome', defaultPath: path.join(app.getPath('downloads'), base + '.pdf'), filters: [{ name: 'Documento PDF', extensions: ['pdf'] }] });
+  if (!target) return false;
+  await fs.promises.writeFile(target, data);
+  afterSave(parent, target);
+  return true;
+});
 
 /* ---------- Aggiornamenti ---------- */
 // Windows (installata): electron-updater, in silenzio; ogni errore (rete aziendale che blocca GitHub) viene ignorato.
