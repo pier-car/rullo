@@ -21,7 +21,7 @@ Oggi l’allenamento migliore è quello che hai voglia di fare.`
    clientId:  l'ID dell'app Strava creata dall'atleta */
 const STRAVA = { workerUrl: '', clientId: '' };
 /* ================================================================ */
-const APP_VERSION = '2.5';
+const APP_VERSION = '2.6';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -124,7 +124,7 @@ const S = {
 const R = {
   state: 'idle', wk: null, mode: 'erg', ergW: 120, intensity: 100, offset: 0, grade: 0, gear: 6,
   ms: 0, sec: 0, lastTick: performance.now(), data: null, start: 0, dist: 0, stepIdx: -1,
-  sent: null, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null
+  sent: null, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0
 };
 
 /* ---------- Allenamenti pronti ---------- */
@@ -693,7 +693,7 @@ function startRide() {
       { onMount: (el, close) => { el.querySelector('#c1').onclick = () => { close(); connectTrainer(); }; el.querySelector('#c2').onclick = () => { close(); connectDemo(); }; } });
     return;
   }
-  Object.assign(R, { state: 'running', ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {},
+  Object.assign(R, { state: 'running', ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0,
     data: { t: [], p: [], c: [], h: [], v: [], d: [], g: [], st: [] } });
   R.lastTick = performance.now();
   R.gapWarned = false;
@@ -704,11 +704,31 @@ function startRide() {
   document.body.classList.add('riding');
   renderRide(true);
 }
-function pauseRide() { if (R.state === 'running') { R.state = 'paused'; autosave(); renderRide(true); } }
-function resumeRide() { if (R.state === 'paused') { R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); renderRide(true); } }
+// Modifiche e interruzioni dell'allenamento: finiscono in sess.events e il report le elenca.
+function addEvent(k, extra) { if (R.events && R.state !== 'idle') R.events.push({ at: R.sec, k, ...extra }); }
+// correzioni manuali: una voce per blocco (watt) o ravvicinate (intensità), aggiornata finché si tocca
+function noteAdjust(kind) {
+  if (!R.events || R.state === 'idle') return;
+  if (kind === 'offset') {
+    const l = curLoc(); if (!l) return;
+    const e = R.events.find(x => x.k === 'offset' && x.step === l.i);
+    if (e) e.v = R.offset; else R.events.push({ at: R.sec, k: 'offset', step: l.i, label: R.wk.steps[l.i].label, v: R.offset });
+  } else {
+    const last = R.events[R.events.length - 1];
+    if (last && last.k === 'intensity' && R.sec - last.at < 15) last.v = R.intensity; else R.events.push({ at: R.sec, k: 'intensity', v: R.intensity });
+  }
+}
+function pauseRide(quiet) { if (R.state === 'running') { if (quiet !== true) { addEvent('pause'); R.pauseT = Date.now(); } R.state = 'paused'; autosave(); renderRide(true); } }
+function resumeRide() {
+  if (R.state === 'paused') {
+    if (R.pauseT) { R.events && R.events.push({ at: R.sec, k: 'resume', dur: Math.round((Date.now() - R.pauseT) / 1000) }); R.pauseT = 0; }
+    R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); renderRide(true);
+  }
+}
 function skipStep() {
   const l = curLoc();
   if (!l) return;
+  addEvent('skip', { step: l.i, label: R.wk.steps[l.i].label });
   R.ms += l.left * 1000;
   while (R.sec < Math.floor(R.ms / 1000)) R.sec++;
   R.offset = 0; R.sent = null;
@@ -759,10 +779,10 @@ function onSecond() {
     if (!R.rescue) {
       const struggling = hasCad ? c < 45 : p < tw * 0.4;
       R.lowCad = (struggling && tw >= 90 && ok) ? R.lowCad + 1 : 0;
-      if (R.lowCad >= 4) { logEvent('allenamento', 'protezione ERG attivata'); R.rescue = true; R.highCad = 0; R.banner = { text: hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn' }; }
+      if (R.lowCad >= 4) { logEvent('allenamento', 'protezione ERG attivata'); addEvent('rescue', { on: true }); R.rescue = true; R.highCad = 0; R.banner = { text: hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn' }; }
     } else {
       R.highCad = (hasCad ? c >= 70 : p >= Math.max(50, tw * 0.5) * 0.85) ? R.highCad + 1 : 0;
-      if (R.highCad >= 3) { R.rescue = false; R.lowCad = 0; R.banner = null; toast('Watt obiettivo ripristinati'); }
+      if (R.highCad >= 3) { addEvent('rescue', { on: false }); R.rescue = false; R.lowCad = 0; R.banner = null; toast('Watt obiettivo ripristinati'); }
     }
   }
   if (R.sec % 15 === 0) autosave();
@@ -771,7 +791,7 @@ function endRampTest() {
   const best = Core.bestAvg(R.data.p, 60);
   R.rampFtp = best ? Math.round(best * 0.75) : null;
   R.mode = 'sim'; R.grade = 0; R.gear = 4; R.sent = null;
-  logEvent('modalità', 'test FTP finito: passata a pendenza');
+  logEvent('modalità', 'test FTP finito: passata a pendenza'); addEvent('mode', { v: 'sim' });
   beep(1175, 0.6);
   R.banner = { text: R.rampFtp ? `Test finito. FTP stimata: ${R.rampFtp} W. Pedala piano qualche minuto, poi tocca Termina.` : 'Test finito: dati insufficienti per stimare la FTP.', kind: 'ok' };
   R.ms = Math.max(R.ms, (Core.totalDur(R.wk.steps)) * 1000);
@@ -805,7 +825,7 @@ function tick() {
 }
 
 function finishRide() {
-  pauseRide();
+  pauseRide(true);
   const dur = R.data ? R.data.t.length : 0;
   sheet(`<h2>Terminare l’allenamento?</h2><p>${fmtDur(dur)} registrati.</p>
     <div class="row"><button class="btn primary" id="f1">Salva</button><button class="btn" id="f2">Continua</button></div>
@@ -817,7 +837,7 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null });
+  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0 });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
@@ -827,7 +847,8 @@ async function saveRide() {
   if (!R.data || !R.data.t.length) { resetRide(); return; }
   const sess = {
     id: uid('s'), start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp,
-    steps: R.wk ? R.wk.steps.map(s => ({ label: s.label, d: s.d })) : null,
+    steps: savedSteps(),
+    events: R.events || [],
     rampFtp: R.rampFtp ?? (R.wk && R.wk.rampTest ? Math.round((Core.bestAvg(R.data.p, 60) || 0) * 0.75) || null : null),
     cadEst: cadMostlyEst(),
     data: R.data
@@ -849,9 +870,11 @@ async function persistSession(sess) {
   store.set('sessions', idx);
   return true;
 }
+// programma salvato con l'allenamento: etichetta e durata come sempre, più i watt (a, b) per il confronto nel report
+function savedSteps() { return R.wk ? R.wk.steps.map(s => ({ label: s.label, d: s.d, a: s.a, b: s.b, abs: !!s.abs, free: !!s.free })) : null; }
 function autosave() {
   if (!R.data || R.state === 'idle') return;
-  store.set('live', { start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp, steps: R.wk ? R.wk.steps.map(s => ({ label: s.label, d: s.d })) : null, data: R.data, rampFtp: R.rampFtp, cadEst: cadMostlyEst() });
+  store.set('live', { start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp, steps: savedSteps(), events: R.events || [], data: R.data, rampFtp: R.rampFtp, cadEst: cadMostlyEst() });
 }
 function cadMostlyEst() { const c = R.cadSrc || {}; return (c.est || 0) > (c.sensor || 0) + (c.trainer || 0); }
 
@@ -1089,14 +1112,14 @@ function bindRide() {
   $('devHr').onclick = connectHr;
   $('mCadBox').onclick = cadSheet;
   $('pickWorkout').onclick = pickWorkoutSheet;
-  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (R.mode !== b.dataset.mode) logEvent('modalità', `${R.mode} → ${b.dataset.mode}${R.state !== 'idle' ? ' durante l’allenamento (' + fmtDur(R.sec) + ')' : ''}`); R.mode = b.dataset.mode; R.sent = null; renderRide(true); };
+  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (R.mode !== b.dataset.mode) { logEvent('modalità', `${R.mode} → ${b.dataset.mode}${R.state !== 'idle' ? ' durante l’allenamento (' + fmtDur(R.sec) + ')' : ''}`); addEvent('mode', { v: b.dataset.mode }); } R.mode = b.dataset.mode; R.sent = null; renderRide(true); };
   const adj = (fn) => () => { fn(); R.sent = null; renderRide(true); };
-  document.querySelectorAll('[data-erg]').forEach(b => b.onclick = adj(() => { const d = +b.dataset.erg; if (R.wk) R.offset = clamp(R.offset + d, -300, 300); else R.ergW = clamp(R.ergW + d, 0, maxW()); }));
-  document.querySelectorAll('[data-int]').forEach(b => b.onclick = adj(() => { R.intensity = clamp(R.intensity + +b.dataset.int, 50, 150); }));
+  document.querySelectorAll('[data-erg]').forEach(b => b.onclick = adj(() => { const d = +b.dataset.erg; if (R.wk) { R.offset = clamp(R.offset + d, -300, 300); noteAdjust('offset'); } else R.ergW = clamp(R.ergW + d, 0, maxW()); }));
+  document.querySelectorAll('[data-int]').forEach(b => b.onclick = adj(() => { R.intensity = clamp(R.intensity + +b.dataset.int, 50, 150); noteAdjust('intensity'); }));
   document.querySelectorAll('[data-grade]').forEach(b => b.onclick = adj(() => { R.grade = Math.round(clamp(R.grade + +b.dataset.grade, -10, 15) * 10) / 10; }));
   document.querySelectorAll('[data-gear]').forEach(b => b.onclick = adj(() => { R.gear = clamp(R.gear + +b.dataset.gear, 1, 11); }));
   $('bStart').onclick = startRide;
-  $('bPause').onclick = pauseRide;
+  $('bPause').onclick = () => pauseRide();
   $('bResume').onclick = resumeRide;
   $('bSkip').onclick = skipStep;
   $('bEnd').onclick = finishRide;
@@ -1275,10 +1298,155 @@ function coachText(sess, sum) {
     [sum.avgC != null ? `Cadenza media ${fmt(sum.avgC)} rpm${sess.cadEst ? ' (stimata)' : ''}` : '', sum.hasHr ? `FC media ${fmt(sum.avgH)} / max ${fmt(sum.maxH)} bpm` : ''].filter(Boolean).join(', ')
   ].filter(Boolean);
   if (sum.decoupling != null) lines.push(`Disaccoppiamento potenza/FC ${fmt(sum.decoupling, 1)}%`);
-  const work = sum.laps.filter(l => l.target != null && l.dur >= 30 && sess.steps && sess.steps[l.step] && /Ripetuta|Soglia|VO2|Tempo|Ritmo/i.test(l.label));
-  if (work.length) lines.push('', 'Blocchi di lavoro:', ...work.map(l => `${l.label}: ${fmt(l.avgP)} W (obiettivo ${fmt(l.target)})` + (l.avgH ? `, ${fmt(l.avgH)} bpm` : '') + (l.avgC != null ? `, ${fmt(l.avgC)} rpm` : '')));
+  const work = Core.workLines(Core.analyze(sess, S.profile, sum), sess.cadEst);
+  if (work.length) lines.push('', 'Blocchi di lavoro:', ...work);
+  if (sess.rpe || sess.note) lines.push('', [sess.rpe ? `Sforzo percepito ${sess.rpe}/10` : '', sess.note ? `Note: ${sess.note}` : ''].filter(Boolean).join('. '));
   if (sess.rampFtp) lines.push('', `Test a rampa: FTP stimata ${sess.rampFtp} W`);
   return lines.join('\n');
+}
+/* ---------- Report per il coach: programma contro eseguito ---------- */
+const localDate = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const reportFileName = sess => `${localDate(sess.start)}_${safeName(sess.name).toLowerCase().replace(/_/g, '-')}_report`;
+const sgn = (v, d = 0) => v == null || !isFinite(v) ? '–' : (v > 0.0001 ? '+' : v < -0.0001 ? '−' : '') + fmt(Math.abs(v), d);
+const r1 = v => Math.round(v * 10) / 10;
+
+// Grafico SVG: programma a gradini (linea nera) e watt eseguiti (area grigia con bordo scuro): si legge anche in bianco e nero.
+function reportChart(sess, an, sum) {
+  const D = sess.data, n = D.p.length;
+  if (n < 2) return '';
+  const W = 720, H = 230, L = 44, Rg = 12, T = 12, B = 30, pw = W - L - Rg, ph = H - T - B;
+  const g = an.hasProgram ? D.g : [];
+  let yMax = Math.max(sum.maxP || 0, sess.ftp || 0, 100);
+  for (const v of g) if (v != null && v > yMax) yMax = v;
+  const ystep = yMax > 700 ? 200 : 100;
+  yMax = Math.ceil(yMax * 1.04 / ystep) * ystep;
+  const x = i => L + i / (n - 1) * pw, y = v => T + ph - Math.min(v, yMax) / yMax * ph;
+  const bk = Math.max(1, Math.ceil(n / 700)), pts = [];
+  for (let i = 0; i < n; i += bk) { const sl = D.p.slice(i, i + bk); pts.push([x(i + (sl.length - 1) / 2), y(Core.mean(sl.map(v => v || 0)))]); }
+  const line = pts.map(([a, b], k) => `${k ? 'L' : 'M'}${r1(a)},${r1(b)}`).join('');
+  const area = `${line}L${r1(pts[pts.length - 1][0])},${r1(y(0))}L${r1(pts[0][0])},${r1(y(0))}Z`;
+  let plan = '', prev = null;
+  for (let i = 0; i < n; i++) {
+    const v = g[i];
+    if (v == null) { if (prev != null) plan += `L${r1(x(i))},${r1(y(prev))}`; prev = null; continue; }
+    if (prev == null) plan += `M${r1(x(i))},${r1(y(v))}`;
+    else if (v !== prev) plan += `L${r1(x(i))},${r1(y(prev))}L${r1(x(i))},${r1(y(v))}`;
+    prev = v;
+  }
+  if (prev != null) plan += `L${r1(x(n - 1))},${r1(y(prev))}`;
+  let grid = '', xt = 60;
+  for (const c of [60, 120, 300, 600, 900, 1200, 1800, 3600]) { xt = c; if (n / c <= 10) break; }
+  for (let v = 0; v <= yMax; v += ystep) grid += `<line x1="${L}" x2="${W - Rg}" y1="${r1(y(v))}" y2="${r1(y(v))}" class="gr"/><text x="${L - 6}" y="${r1(y(v)) + 4}" text-anchor="end">${v}</text>`;
+  for (let t = 0; t <= n - 1; t += xt) grid += `<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="${T + ph}" y2="${T + ph + 4}" class="ax"/><text x="${r1(x(t))}" y="${H - 10}" text-anchor="middle">${t / 60}′</text>`;
+  const ftp = sess.ftp ? `<line x1="${L}" x2="${W - Rg}" y1="${r1(y(sess.ftp))}" y2="${r1(y(sess.ftp))}" class="ftp"/><text x="${W - Rg - 2}" y="${r1(y(sess.ftp)) - 4}" text-anchor="end" class="ftpt">FTP ${sess.ftp} W</text>` : '';
+  return `<svg class="rp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Watt eseguiti${an.hasProgram ? ' e profilo programmato' : ''} nel tempo"><title>Watt nel tempo</title>
+    <line x1="${L}" x2="${L}" y1="${T}" y2="${T + ph}" class="ax"/><line x1="${L}" x2="${W - Rg}" y1="${T + ph}" y2="${T + ph}" class="ax"/>${grid}${ftp}
+    <path d="${area}" class="act-a"/><path d="${line}" class="act-l"/>${plan ? `<path d="${plan}" class="plan"/>` : ''}</svg>
+    <p class="rp-leg"><span class="lg-act"></span> Watt eseguiti${an.hasProgram ? ' <span class="lg-plan"></span> Programma' : ''}<span class="lg-ftp"></span> FTP · asse verticale in watt, orizzontale in minuti</p>`;
+}
+
+// Mini-barre per un gruppo di ripetute brevi: media di ogni ripetuta, trattino = picco, tratteggio = obiettivo.
+function repBars(gr) {
+  const n = gr.n, bw = Math.min(26, Math.max(6, Math.floor(600 / n) - 4)), gap = 4, W = n * (bw + gap) + gap, H = 64;
+  let top = gr.target; for (const r of gr.reps) if (r.maxP > top) top = r.maxP;
+  top *= 1.06;
+  const y = v => H - 4 - v / top * (H - 10);
+  const bars = gr.reps.map((r, i) => { const xx = gap + i * (bw + gap); return `<rect x="${xx}" y="${r1(y(r.avgP))}" width="${bw}" height="${r1(H - 4 - y(r.avgP))}" class="rb"><title>Ripetuta ${i + 1}: media ${Math.round(r.avgP)} W, picco ${Math.round(r.maxP)} W</title></rect><line x1="${xx}" x2="${xx + bw}" y1="${r1(y(r.maxP))}" y2="${r1(y(r.maxP))}" class="rk"/>`; }).join('');
+  return `<svg class="rp-bars" viewBox="0 0 ${W} ${H}" style="max-width:${Math.min(W, 640)}px" role="img" aria-label="Media e picco di ogni ripetuta">${bars}<line x1="0" x2="${W}" y1="${r1(y(gr.target))}" y2="${r1(y(gr.target))}" class="rt"/></svg>`;
+}
+
+function reportHtml(sess, sum, an) {
+  const gName = g => `${esc(g.label)} ${Core.durLabel(g.d)}${g.trunc ? ' (interrotto)' : ''}`;
+  const dt = new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const dtc = dt.charAt(0).toUpperCase() + dt.slice(1);
+  const head = `<header class="rp-h"><h1>${esc(sess.name)}</h1><p class="rp-sub">${dtc}</p>
+    <p class="rp-meta"><span>Durata <b>${fmtDur(sum.dur)}</b></span><span>FTP usata <b>${sum.ftp} W</b></span><span>Potenza media <b>${fmt(sum.avgP)} W</b></span>${sum.hasHr ? `<span>FC media <b>${fmt(sum.avgH)} bpm</b></span>` : ''}${sum.avgC != null ? `<span>Cadenza media <b>${fmt(sum.avgC)} rpm${sess.cadEst ? ' (stimata)' : ''}</b></span>` : ''}</p>
+    ${sess.cadEst && sum.avgC != null ? '<p class="rp-warn">La cadenza è stimata dalla velocità del rullo, non misurata da un sensore.</p>' : ''}</header>`;
+  const sec = (title, body, cls = '') => `<section class="rp-s ${cls}"><h2>${title}</h2>${body}</section>`;
+  const parts = [head, sec(an.hasProgram ? 'Programma e watt eseguiti' : 'Watt eseguiti', reportChart(sess, an, sum), 'rp-keep')];
+
+  if (an.hasProgram) {
+    if (an.groups.length) {
+      parts.push(sec('Programma contro eseguito', `<div class="rp-scroll"><table class="rp-t"><thead><tr><th>Blocco</th><th>Rip.</th><th>Durata</th><th>Obiett. W</th><th>Media W</th><th>Diff. W</th><th>Diff. %</th><th>Picco W</th><th>Nel ±5%</th><th title="Seconda metà meno prima metà del blocco">Stabilità W</th></tr></thead><tbody>${an.groups.map(g =>
+        `<tr><td>${gName(g)}</td><td>${g.n}</td><td>${Core.durLabel(g.d)}</td><td>${fmt(g.target)}</td><td><b>${fmt(g.avgP)}</b></td><td>${sgn(g.diff)}</td><td>${sgn(g.diffPct, 1)}%</td><td>${fmt(g.maxP)}</td><td>${g.inRangePct != null ? fmt(g.inRangePct) + '%' : '–'}</td><td>${!g.short && g.stab != null ? sgn(g.stab) : '–'}</td></tr>`).join('')}</tbody></table></div>
+        <p class="rp-fn">Obiettivo = watt chiesti al rullo. Stabilità = media della seconda metà del blocco meno la prima (nei blocchi da 30 s in su): un valore negativo indica un calo.</p>`, 'rp-keep'));
+      const shorts = an.groups.filter(g => g.short);
+      if (shorts.length) parts.push(sec('Sprint e ripetute brevi', shorts.map(g => {
+        const cols = g.n <= 24;
+        return `<div class="rp-grp rp-keep"><h3>${gName(g)} ×${g.n} <span>obiettivo ${fmt(g.target)} W</span></h3>${repBars(g)}
+          ${cols ? `<table class="rp-m"><tbody><tr><th>Rip.</th>${g.reps.map((_, i) => `<td>${i + 1}</td>`).join('')}</tr>
+            <tr><th>Media W</th>${g.reps.map(r => `<td>${fmt(r.avgP)}</td>`).join('')}</tr><tr><th>Picco W</th>${g.reps.map(r => `<td>${fmt(r.maxP)}</td>`).join('')}</tr>
+            <tr><th>90% in s</th>${g.reps.map(r => `<td>${r.t90 == null ? 'no' : r.t90}</td>`).join('')}</tr></tbody></table>` : ''}
+          <p class="rp-sum">Media ${fmt(g.avgP)} W (${sgn(g.diffPct, 1)}% sull’obiettivo), picco ${fmt(g.maxP)} W · 90% dell’obiettivo ${g.t90 != null ? `dopo ${fmt(g.t90, 1)} s in media` : 'non raggiunto'}${g.t90Miss && g.t90 != null ? ` (mancato ${g.t90Miss} volte su ${g.n})` : ''}${g.drop != null ? ` · ${g.drop >= 0 ? 'calo' : 'aumento'} della media dalla prima all’ultima: ${fmt(Math.abs(g.drop), 1)}%` : ''}</p></div>`;
+      }).join('')));
+    }
+    const c = an.compliance;
+    if (c && c.pct != null) parts.push(sec('Rispetto del programma', `<p class="rp-big"><b>${fmt(c.pct)}%</b> del tempo entro ±5% dell’obiettivo <span class="rp-fn">(${fmtDur(c.inSecs)} su ${fmtDur(c.secs)} considerati)</span></p>`, 'rp-keep'));
+    const L = an.load, row = (l, a, b, d = 0) => `<tr><th>${l}</th><td>${a == null ? '–' : fmt(a, d)}</td><td>${b == null ? '–' : fmt(b, d)}</td></tr>`;
+    parts.push(sec('Carico', `<table class="rp-t rp-load"><thead><tr><th></th><th>Previsto</th><th>Eseguito</th></tr></thead><tbody><tr><th>Durata</th><td>${fmtDur(L.planned.dur)}</td><td>${fmtDur(L.actual.dur)}</td></tr>${row('TSS', L.planned.tss, L.actual.tss)}${row('IF', L.planned.IF, L.actual.IF, 2)}${row('NP (W)', L.planned.np, L.actual.np)}</tbody></table>
+      ${L.planned.source !== 'programma' ? '<p class="rp-fn">Previsto calcolato sugli obiettivi registrati durante l’allenamento.</p>' : ''}`, 'rp-keep'));
+    const hc = an.groups.filter(g => g.avgH || g.avgC != null);
+    if (hc.length) {
+      const anyH = hc.some(g => g.avgH), anyC = hc.some(g => g.avgC != null);
+      parts.push(sec('Cuore e cadenza', `<table class="rp-t"><thead><tr><th>Blocco</th>${anyH ? '<th>FC media</th>' : ''}${anyC ? `<th>Cadenza media${sess.cadEst ? ' (stimata)' : ''}</th>` : ''}</tr></thead><tbody>${hc.map(g => `<tr><td>${gName(g)}${g.n > 1 ? ` ×${g.n}` : ''}</td>${anyH ? `<td>${g.avgH ? fmt(g.avgH) + ' bpm' : '–'}</td>` : ''}${anyC ? `<td>${g.avgC != null ? fmt(g.avgC) + ' rpm' : '–'}</td>` : ''}</tr>`).join('')}</tbody></table>`, 'rp-keep'));
+    }
+  } else {
+    const z = sum.zones, zt = z.reduce((a, b) => a + b, 0) || 1, st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+    parts.push(sec('Riepilogo', `<div class="rp-stats">${st(fmtDur(sum.dur), 'tempo')}${st(fmt(sum.dist / 1000, 1), 'km')}${st(fmt(sum.avgP), 'W medi')}${st(fmt(sum.np), 'NP')}${st(fmt(sum.IF, 2), 'IF')}${st(fmt(sum.tss), 'TSS')}${st(fmt(sum.maxP), 'W max')}${sum.avgC != null ? st(fmt(sum.avgC), sess.cadEst ? 'rpm (stimati)' : 'rpm') : ''}${sum.hasHr ? st(fmt(sum.avgH), 'bpm medi') + st(fmt(sum.maxH), 'bpm max') : ''}</div>
+      <p class="rp-fn">Allenamento senza programma: nessun confronto con i watt obiettivo.</p>`, 'rp-keep'));
+    parts.push(sec('Tempo nelle zone di potenza', `<table class="rp-t rp-z"><tbody>${Core.ZONES.map((zz, i) => `<tr><th>${zz.name}</th><td class="bar"><i style="width:${(z[i] / zt * 100).toFixed(1)}%"></i></td><td>${fmtMin(z[i])}</td></tr>`).join('')}</tbody></table>`, 'rp-keep'));
+  }
+  if (an.eventsRecorded) parts.push(sec('Modifiche e interruzioni', an.events.length ? `<ul class="rp-ev">${an.events.map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : '<p>Nessuna modifica o interruzione registrata durante l’allenamento.</p>', 'rp-keep'));
+  parts.push(sec('Sforzo e note', `<div class="no-print rp-form"><label>Sforzo percepito (1–10) <input id="rpRpe" type="number" min="1" max="10" step="1" inputmode="numeric" value="${sess.rpe || ''}"></label>
+      <label>Note <textarea id="rpNote" rows="3" maxlength="600" placeholder="Come ti sei sentita, sensazioni, imprevisti…">${esc(sess.note || '')}</textarea></label></div><div id="rpFeel" class="print-only"></div>`, 'rp-keep rp-feel'));
+  parts.push(an.hasProgram ? `<p class="rp-fn rp-foot">Nel calcolo del rispetto del programma non sono considerati i primi ${an.settle.long} secondi dei blocchi da ${an.settle.limit} secondi o più e i primi ${an.settle.short} secondi di quelli più brevi (tempo di salita del rullo).</p>` : '');
+  return `<article class="rp">${parts.join('')}</article>`;
+}
+
+function openReport(sess, sum) {
+  const an = Core.analyze(sess, S.profile, sum), file = reportFileName(sess), desk = window.rulloDesktop && window.rulloDesktop.printPdf;
+  const prevTitle = document.title;
+  const feel = el => {
+    const out = el.querySelector('#rpFeel'); if (!out) return;
+    out.innerHTML = (sess.rpe ? `<p><b>Sforzo percepito:</b> ${sess.rpe}/10</p>` : '') + (sess.note ? `<p><b>Note:</b> ${esc(sess.note).replace(/\n/g, '<br>')}</p>` : '');
+    out.closest('.rp-s').classList.toggle('rp-empty', !sess.rpe && !sess.note);
+  };
+  const close = sheet(`<div class="no-print rp-bar"><h2>Report per il coach</h2>
+    <div class="row"><button class="btn primary" id="rpPrint">${desk ? 'Salva PDF' : 'Stampa o salva PDF'}</button><button class="btn" id="rpCopy">Copia testo</button></div>
+    <p class="muted">${desk ? 'Il PDF si salva dalla finestra «Salva con nome».' : 'Per il PDF: tocca il pulsante e scegli «Salva come PDF» come stampante.'} Il nome proposto è <b>${esc(file)}</b>. Sforzo e note in fondo si salvano insieme all’allenamento.</p></div>
+    <div class="rp-scroll">${reportHtml(sess, sum, an)}</div>`, {
+    wide: true,
+    onMount: (el, closeSheet) => {
+      const wrap = el.closest('.sheet-wrap'); wrap.classList.add('report-wrap');
+      document.body.classList.add('printing-report'); document.title = file;
+      // ripulisce quando il report viene chiuso (con X, sfondo o altro)
+      const mo = new MutationObserver(() => { if (!document.querySelector('.report-wrap')) { mo.disconnect(); document.body.classList.remove('printing-report'); document.title = prevTitle; } });
+      mo.observe($('sheets'), { childList: true });
+      feel(el);
+      const save = async () => {
+        const v = parseInt(el.querySelector('#rpRpe').value, 10);
+        sess.rpe = isFinite(v) ? clamp(v, 1, 10) : null; sess.note = el.querySelector('#rpNote').value.trim().slice(0, 600);
+        if (!sess.rpe) delete sess.rpe; if (!sess.note) delete sess.note;
+        feel(el);
+        try { await db.set('s.' + sess.id, sess); } catch (e) { toast('Non sono riuscita a salvare la nota'); }
+      };
+      el.querySelector('#rpRpe').onchange = save; el.querySelector('#rpNote').onchange = save;
+      el.querySelector('#rpPrint').onclick = async () => {
+        if (desk) { try { await window.rulloDesktop.printPdf(file); } catch (e) { toast('PDF non salvato: ' + (e.message || e)); } }
+        else { document.title = file; window.print(); }
+      };
+      el.querySelector('#rpCopy').onclick = () => copyText(coachText(sess, sum));
+    }
+  });
+  return close;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Testo copiato: incollalo nella chat'); return true; } catch (e) { }
+  try {
+    const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy'); t.remove(); if (ok) { toast('Testo copiato: incollalo nella chat'); return true; }
+  } catch (e) { }
+  toast('Non riesco a copiare: usa «Messaggio per il coach»'); return false;
 }
 async function shareFile(blob, name) {
   const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
@@ -1313,7 +1481,7 @@ async function openSession(id, justSaved) {
     ${sum.laps.length > 1 ? `<h3>Blocchi</h3><table class="tbl"><thead><tr><th>Blocco</th><th>Tempo</th><th>W</th><th>Obiett.</th><th>rpm</th>${sum.hasHr ? '<th>bpm</th>' : ''}</tr></thead><tbody>${sum.laps.map(l => `<tr><td>${esc(l.label)}</td><td>${fmtDur(l.dur)}</td><td><b>${fmt(l.avgP)}</b></td><td>${fmt(l.target)}</td><td>${fmt(l.avgC)}</td>${sum.hasHr ? `<td>${fmt(l.avgH)}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
     <h3>Condividi</h3>
     <p class="muted">Il file .FIT si carica su Strava, intervals.icu, TrainingPeaks, Garmin Connect e COROS Training Hub, con potenza, cadenza, cardio e blocchi.</p>
-    <div class="row"><button class="btn primary" id="shFit">File .FIT</button><button class="btn" id="shTxt">Messaggio per il coach</button></div>
+    <div class="row"><button class="btn primary" id="shFit">File .FIT</button><button class="btn" id="shTxt">Messaggio per il coach</button><button class="btn" id="shRep">Report per il coach</button></div>
     <div id="sStrava"></div>
     <div class="row"><button class="btn danger subtle" id="delS">Elimina allenamento</button></div>`, {
     wide: true,
@@ -1328,6 +1496,7 @@ async function openSession(id, justSaved) {
         try { if (!window.rulloDesktop && navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
         try { await navigator.clipboard.writeText(text); toast('Riepilogo copiato: incollalo nella chat del coach'); } catch (e) { location.href = `https://wa.me/?text=${encodeURIComponent(text)}`; }
       };
+      el.querySelector('#shRep').onclick = () => openReport(sess, sum);
       el.querySelector('#delS').onclick = async () => {
         if (!confirm('Eliminare questo allenamento dallo storico?')) return;
         await db.del('s.' + id); store.set('sessions', store.get('sessions', []).filter(s => s.id !== id));
