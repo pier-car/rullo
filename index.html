@@ -429,6 +429,8 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
       <label class="fld"><span>Peso (kg)</span><input id="pW" type="number" inputmode="numeric"></label>
       <label class="fld"><span>FC massima (bpm)</span><input id="pHr" type="number" inputmode="numeric"></label>
       <label class="fld"><span>WhatsApp del coach (opz.)</span><input id="pCoach" type="tel" placeholder="+39 333 …"></label>
+      <label class="fld"><span>Email del coach (opz.)</span><input id="pCoachMail" type="email" placeholder="nome@esempio.it"></label>
+      <label class="switch"><input id="pHrWarn" type="checkbox"> Non ricordarmelo se parto senza cardio</label>
       <label class="fld wide"><span>Frase a fine allenamento (opz.)</span><input id="pMsg" type="text" placeholder="Compare quando salvi un allenamento"></label>
       <label class="switch"><input id="pSound" type="checkbox"> Segnali acustici ai cambi di blocco</label>
     </div>
@@ -1034,7 +1036,12 @@ Oggi l’allenamento migliore è quello che hai voglia di fare.`
    clientId:  l'ID dell'app Strava creata dall'atleta */
 const STRAVA = { workerUrl: '', clientId: '' };
 /* ================================================================ */
-const APP_VERSION = '2.6';
+/* ============ INDIRIZZI PER "MANDA AL COACH" ============
+   corosHub: accesso al Training Hub di COROS (di lì si importa il file .fit)
+   coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
+const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/' };
+/* ======================================================== */
+const APP_VERSION = '2.7';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1127,7 +1134,7 @@ async function migrateSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, coachPhone: '', endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
 const S = {
   profile: Object.assign({}, DEFAULT_PROFILE, store.get('profile', {})),
   custom: store.get('workouts', []),
@@ -1137,7 +1144,7 @@ const S = {
 const R = {
   state: 'idle', wk: null, mode: 'erg', ergW: 120, intensity: 100, offset: 0, grade: 0, gear: 6,
   ms: 0, sec: 0, lastTick: performance.now(), data: null, start: 0, dist: 0, stepIdx: -1,
-  sent: null, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0
+  sent: null, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0, hrAsked: false
 };
 
 /* ---------- Allenamenti pronti ---------- */
@@ -1698,8 +1705,23 @@ function applyControl() {
   want.k === 'p' ? t.setPower(want.v) : t.setSim(want.v);
 }
 
+// Avviso (una volta per allenamento) se di solito usa il cardio ma ora non c'è: non blocca, si può partire lo stesso.
+function hrMissing() { return !S.profile.hrWarnOff && store.get('hrOnce', false) && !R.hrAsked && (!S.hr || S.hrState === 'off') && liveHr() == null; }
 function startRide() {
   unlockAudio();
+  if (R.state === 'idle' && S.trainer && S.trainerState !== 'off' && hrMissing()) {
+    R.hrAsked = true;
+    sheet(`<h2>Il cardio non è collegato</h2><p>Il cardio non è collegato: nel file e nel report del coach non ci sarà la frequenza.</p>
+      <p class="muted">Sulla COROS attiva Trasmetti FC.</p>
+      <div class="row"><button class="btn primary" id="hwConn">Collega il cardio</button><button class="btn" id="hwGo">Parti lo stesso</button></div>
+      <div class="row"><button class="btn subtle" id="hwOff">Non ricordarmelo</button></div>`,
+      { onMount: (el, close) => {
+        el.querySelector('#hwConn').onclick = () => { close(); connectHr(); };
+        el.querySelector('#hwGo').onclick = () => { close(); startRide(); };
+        el.querySelector('#hwOff').onclick = () => { S.profile.hrWarnOff = true; store.set('profile', S.profile); close(); startRide(); };
+      } });
+    return;
+  }
   if (!S.trainer || S.trainerState === 'off') {
     sheet(`<h2>Rullo non collegato</h2><p>Puoi collegarlo ora oppure registrare comunque (senza dati del rullo non vedrai potenza e cadenza).</p>
       <div class="row"><button class="btn primary" id="c1">Collega il rullo</button><button class="btn" id="c2">Prova in demo</button></div>`,
@@ -1850,7 +1872,7 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0 });
+  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0, hrAsked: false });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
@@ -1879,7 +1901,7 @@ async function persistSession(sess) {
   if (!(await db.set('s.' + sess.id, sess))) return false;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
   const idx = store.get('sessions', []).filter(s => s.id !== sess.id);
-  idx.unshift({ id: sess.id, start: sess.start, name: sess.name, dur: sum.dur, dist: sum.dist, avgP: sum.avgP, np: sum.np, tss: sum.tss, avgH: sum.avgH });
+  idx.unshift({ id: sess.id, start: sess.start, name: sess.name, dur: sum.dur, dist: sum.dist, avgP: sum.avgP, np: sum.np, tss: sum.tss, avgH: sum.avgH, ...(sess.coachSent ? { sent: 1 } : {}) });
   store.set('sessions', idx);
   return true;
 }
@@ -2295,7 +2317,7 @@ function renderHistory() {
   const live = store.get('live', null);
   $('histList').innerHTML = (live && R.state === 'idle' ? `<div class="card warn"><b>Allenamento non salvato</b><p>${fmtDate(live.start)}: ${fmtDur(live.data.t.length)} registrati prima che l’app si chiudesse.</p><div class="row"><button class="btn primary" id="recSave">Salva</button><button class="btn" id="recDrop">Scarta</button></div></div>` : '')
     + (idx.length ? idx.map(s => `<button class="card sess" data-id="${s.id}"><div class="item-h"><b>${esc(s.name)}</b><span>${fmtDate(s.start)}</span></div>
-      <div class="meta"><span>${fmtDur(s.dur)}</span><span>${fmt(s.avgP)} W medi</span><span>NP ${fmt(s.np)}</span><span>TSS ${fmt(s.tss)}</span>${s.avgH ? `<span>${fmt(s.avgH)} bpm</span>` : ''}</div></button>`).join('')
+      <div class="meta"><span>${fmtDur(s.dur)}</span><span>${fmt(s.avgP)} W medi</span><span>NP ${fmt(s.np)}</span><span>TSS ${fmt(s.tss)}</span>${s.avgH ? `<span>${fmt(s.avgH)} bpm</span>` : ''}${s.sent ? '<span class="tag">Al coach</span>' : ''}</div></button>`).join('')
       : `<p class="empty">Ancora nessun allenamento. Il primo che salvi comparirà qui, con tutte le statistiche e il file da mandare al coach.</p>`);
   if ($('recSave')) {
     $('recSave').onclick = async () => { live.id = uid('s'); if (await persistSession(live)) { store.del('live'); R.banner = null; renderHistory(); toast('Allenamento recuperato'); } };
@@ -2461,6 +2483,73 @@ async function copyText(text) {
   } catch (e) { }
   toast('Non riesco a copiare: usa «Messaggio per il coach»'); return false;
 }
+/* ---------- Manda al coach ---------- */
+// Il file .FIT dell'allenamento (stesso codice per "File .FIT" e per "Manda al coach")
+function saveFit(sess, sum) {
+  return shareFile(new Blob([Core.buildFit(sess, sum)], { type: 'application/octet-stream' }), `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`);
+}
+// "Segna come caricato/inviato": lo mette lei, l'app non può sapere se il file è arrivato
+async function markSent(sess, via) {
+  if (via) sess.coachSent = { via, at: Date.now() }; else delete sess.coachSent;
+  try { await db.set('s.' + sess.id, sess); } catch (e) { }
+  const idx = store.get('sessions', []), e = idx.find(x => x.id === sess.id);
+  if (e) { if (via) e.sent = 1; else delete e.sent; store.set('sessions', idx); }
+  renderHistory();
+}
+const isPhone = () => navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
+function coachSheet(sess, sum) {
+  const mailOf = () => (S.profile.coachEmail || '').trim();
+  const mark = () => sess.coachSent
+    ? `<p class="g-ok">Segnato da te come ${sess.coachSent.via === 'coros' ? 'caricato su COROS' : 'inviato'} il ${new Date(sess.coachSent.at).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. <button class="btn subtle" id="cbUndo">Togli il segno</button></p>` : '';
+  sheet(`<h2>Manda al coach</h2>
+    <p class="muted">L’app non può mandare nulla da sola e non può sapere se il file è arrivato: ti accompagna nei passaggi. Il segno «caricato» o «inviato» lo metti tu.</p>
+    <h3>Tramite COROS <span class="tag">consigliata</span></h3>
+    <ol class="steps">
+      <li><b>Salva il file.</b><div class="row"><button class="btn primary" id="cbSave">Salva il file</button></div></li>
+      <li><b>Caricalo su COROS.</b><div class="row"><a class="btn" id="cbCoros" href="${esc(COACH_LINKS.corosHub)}" target="_blank" rel="noopener">Apri COROS Training Hub</a></div>
+        <p class="muted">Cerca la voce «Importa attività» (in inglese «Import Data») e scegli il file appena salvato. Tipo di attività: Indoor Bike.</p></li>
+      <li><b>Controlla su CoachPeaking.</b><div class="row"><a class="btn" id="cbCp" href="${esc(COACH_LINKS.coachPeaking)}" target="_blank" rel="noopener">Apri CoachPeaking</a></div>
+        <p class="muted">Dopo qualche minuto l’attività dovrebbe comparire nel calendario, collegata all’allenamento. Se non compare, usa l’altra strada.</p></li>
+    </ol>
+    <div class="row"><button class="btn" id="cbMarkCoros">Segna come caricato</button></div>
+    <h3>Direttamente al coach</h3>
+    <p class="muted">${isPhone() ? 'Salva il file e apre la condivisione del telefono, con il messaggio già scritto.' : 'Salva il file e prepara una email con oggetto e testo già scritti: ricordati di allegare il file salvato.'}</p>
+    <div id="cbMailAsk" hidden><label class="fld wide"><span>Email del coach (resta nel Profilo)</span><input id="cbMail" type="email" placeholder="nome@esempio.it"></label>
+      <div class="row"><button class="btn primary" id="cbMailGo">Continua</button></div></div>
+    <div class="row"><button class="btn" id="cbDirect">Salva il file e prepara il messaggio</button></div>
+    <div class="row"><button class="btn" id="cbMarkDirect">Segna come inviato</button></div>
+    <div id="cbState">${mark()}</div>`, {
+    wide: true,
+    onMount: el => {
+      const state = () => { el.querySelector('#cbState').innerHTML = mark(); const u = el.querySelector('#cbUndo'); if (u) u.onclick = async () => { await markSent(sess, null); state(); }; };
+      state();
+      el.querySelector('#cbSave').onclick = () => saveFit(sess, sum);
+      const subject = `Allenamento ${sess.name} del ${fmtDate(sess.start)}`;
+      const send = async () => {
+        const text = coachText(sess, sum), file = new File([Core.buildFit(sess, sum)], `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`, { type: 'application/octet-stream' });
+        if (!window.rulloDesktop && isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: subject, text }); } catch (e) { if (e.name !== 'AbortError') toast('Condivisione non riuscita: salva il file e mandalo a mano'); }
+          return;
+        }
+        await saveFit(sess, sum);
+        const a = document.createElement('a'); a.href = `mailto:${encodeURIComponent(mailOf()).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+        document.body.appendChild(a); a.click(); a.remove();
+        toast('Allega il file salvato alla email');
+      };
+      el.querySelector('#cbDirect').onclick = () => {
+        if (!isPhone() && !mailOf()) { el.querySelector('#cbMailAsk').hidden = false; el.querySelector('#cbMail').focus(); return; }
+        send();
+      };
+      el.querySelector('#cbMailGo').onclick = () => {
+        const v = el.querySelector('#cbMail').value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return toast('Scrivi un indirizzo email valido');
+        S.profile.coachEmail = v; store.set('profile', S.profile); el.querySelector('#cbMailAsk').hidden = true; send();
+      };
+      el.querySelector('#cbMarkCoros').onclick = async () => { await markSent(sess, 'coros'); state(); toast('Segnato come caricato'); };
+      el.querySelector('#cbMarkDirect').onclick = async () => { await markSent(sess, 'diretto'); state(); toast('Segnato come inviato'); };
+    }
+  });
+}
 async function shareFile(blob, name) {
   const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
   try {
@@ -2481,6 +2570,7 @@ async function openSession(id, justSaved) {
   const hrMax = S.profile.hrMax, hrB = [0, 0.6, 0.7, 0.8, 0.9, 1];
   sheet(`${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
     <h2>${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
+    ${justSaved ? `<div class="card"><b>Manda l’allenamento al coach</b><p>Ti guido passo passo: ci vuole un minuto.</p><div class="row"><button class="btn primary" id="shCoach2">Manda al coach</button></div></div>` : ''}
     ${sess.rampFtp ? `<div class="card ok"><b>FTP stimata: ${sess.rampFtp} W</b><p>Attuale: ${S.profile.ftp} W. Con la nuova FTP tutti gli allenamenti si ricalibrano.</p><div class="row"><button class="btn primary" id="setFtp">Usa ${sess.rampFtp} W come FTP</button></div></div>` : ''}
     <div class="stats">${stat(fmtDur(sum.dur), 'tempo')}${stat(fmt(sum.dist / 1000, 1), 'km')}${stat(fmt(sum.avgP), 'W medi')}${stat(fmt(sum.np), 'NP')}${stat(fmt(sum.IF, 2), 'IF')}${stat(fmt(sum.tss), 'TSS')}${stat(fmt(sum.kj), 'kJ')}${stat(fmt(sum.avgC), sess.cadEst ? 'rpm medi (stimati)' : 'rpm medi')}${stat(fmt(sum.maxP), 'W max')}${sum.hasHr ? stat(fmt(sum.avgH), 'bpm medi') + stat(fmt(sum.maxH), 'bpm max') : ''}${stat(fmt(sum.avgV, 1), 'km/h medi')}</div>
     <canvas class="chart" id="sChart"></canvas>
@@ -2494,14 +2584,17 @@ async function openSession(id, justSaved) {
     ${sum.laps.length > 1 ? `<h3>Blocchi</h3><table class="tbl"><thead><tr><th>Blocco</th><th>Tempo</th><th>W</th><th>Obiett.</th><th>rpm</th>${sum.hasHr ? '<th>bpm</th>' : ''}</tr></thead><tbody>${sum.laps.map(l => `<tr><td>${esc(l.label)}</td><td>${fmtDur(l.dur)}</td><td><b>${fmt(l.avgP)}</b></td><td>${fmt(l.target)}</td><td>${fmt(l.avgC)}</td>${sum.hasHr ? `<td>${fmt(l.avgH)}</td>` : ''}</tr>`).join('')}</tbody></table>` : ''}
     <h3>Condividi</h3>
     <p class="muted">Il file .FIT si carica su Strava, intervals.icu, TrainingPeaks, Garmin Connect e COROS Training Hub, con potenza, cadenza, cardio e blocchi.</p>
-    <div class="row"><button class="btn primary" id="shFit">File .FIT</button><button class="btn" id="shTxt">Messaggio per il coach</button><button class="btn" id="shRep">Report per il coach</button></div>
+    <div class="row"><button class="btn primary" id="shCoach">Manda al coach</button></div>
+    <div class="row"><button class="btn" id="shFit">File .FIT</button><button class="btn" id="shTxt">Messaggio per il coach</button><button class="btn" id="shRep">Report per il coach</button></div>
     <div id="sStrava"></div>
     <div class="row"><button class="btn danger subtle" id="delS">Elimina allenamento</button></div>`, {
     wide: true,
     onMount: (el, close) => {
       drawSessionChart(el.querySelector('#sChart'), sess, sum);
       Strava.mountSession(el.querySelector('#sStrava'), id);
-      el.querySelector('#shFit').onclick = () => shareFile(new Blob([Core.buildFit(sess, sum)], { type: 'application/octet-stream' }), `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`);
+      el.querySelector('#shFit').onclick = () => saveFit(sess, sum);
+      el.querySelector('#shCoach').onclick = () => coachSheet(sess, sum);
+      const c2 = el.querySelector('#shCoach2'); if (c2) c2.onclick = () => coachSheet(sess, sum);
       el.querySelector('#shTxt').onclick = async () => {
         const text = coachText(sess, sum);
         const phone = (S.profile.coachPhone || '').replace(/[^\d]/g, '');
@@ -2687,7 +2780,7 @@ const Strava = (() => {
 function renderProfile() {
   const P = S.profile;
   $('pName').value = P.name; $('pFtp').value = P.ftp; $('pW').value = P.weight; $('pHr').value = P.hrMax;
-  $('pCoach').value = P.coachPhone; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound;
+  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound;
   $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   const lo = [0, 0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
   $('pZones').innerHTML = Core.ZONES.map((z, i) => `<div class="pz"><i class="dot" style="background:${z.color}"></i><span>Z${i + 1} ${z.name}</span><em>${i === 6 ? `oltre ${Math.round(lo[i] * P.ftp)} W` : `${Math.round(lo[i] * P.ftp)}–${Math.round(z.max * P.ftp) - 1} W`}</em></div>`).join('');
@@ -2703,11 +2796,11 @@ function bindProfile() {
   const save = () => {
     const P = S.profile, n = (id, a, b, d) => { const v = parseFloat($(id).value); return isFinite(v) ? clamp(Math.round(v), a, b) : d; };
     P.name = $('pName').value.trim(); P.ftp = n('pFtp', 40, 600, P.ftp); P.weight = n('pW', 30, 150, P.weight); P.hrMax = n('pHr', 120, 230, P.hrMax);
-    P.coachPhone = $('pCoach').value.trim(); P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked;
+    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked;
     store.set('profile', P);
     $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   };
-  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pMsg', 'pSound'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
+  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
   $('pRamp').onclick = () => { if (R.state !== 'idle') return toast('Termina prima l’allenamento in corso'); loadWorkout('p-ramp'); };
   $('pExport').onclick = async () => {
     const sessions = (await Promise.all(store.get('sessions', []).map(s => db.get('s.' + s.id)))).filter(Boolean);
