@@ -69,6 +69,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .power small{font:600 20px var(--num);color:var(--ink2);margin-left:4px;letter-spacing:0}
 .tgt{font:500 21px/1.3 var(--num);color:var(--ink2);margin-top:6px}
 .tgt b{color:var(--ink);font-weight:700;font-size:26px}
+.pill.trk{background:var(--surface2);border:1px solid var(--line,transparent)}.pill.trk[data-s="ok"]{background:var(--ok);color:#fff}.pill.trk[data-s="low"],.pill.trk[data-s="high"]{background:var(--warn);color:#111}
 .pill{display:inline-block;font:600 14px/1 var(--font);background:var(--surface2);color:var(--ink);border-radius:999px;padding:4px 8px;vertical-align:3px}
 .ribbon{position:relative;display:flex;height:9px;margin:12px 2px 4px;border-radius:5px;overflow:visible}
 .ribbon span{height:100%}
@@ -433,6 +434,8 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
       <label class="switch"><input id="pHrWarn" type="checkbox"> Non ricordarmelo se parto senza cardio</label>
       <label class="fld wide"><span>Frase a fine allenamento (opz.)</span><input id="pMsg" type="text" placeholder="Compare quando salvi un allenamento"></label>
       <label class="switch"><input id="pSound" type="checkbox"> Segnali acustici ai cambi di blocco</label>
+      <label class="switch"><input id="pVoice" type="checkbox"> Voce che guida l’allenamento (cambi di blocco, «in zona», cadenza)</label>
+      <label class="switch"><input id="pCheer" type="checkbox"> Frasi di incoraggiamento</label>
     </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
   </div>
