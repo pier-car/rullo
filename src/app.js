@@ -26,7 +26,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/' };
 /* ======================================================== */
-const APP_VERSION = '2.9';
+const APP_VERSION = '2.10';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -119,7 +119,7 @@ async function migrateSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
 const S = {
   profile: Object.assign({}, DEFAULT_PROFILE, store.get('profile', {})),
   custom: store.get('workouts', []),
@@ -176,15 +176,21 @@ function beep(freq = 880, dur = 0.12) {
   } catch (e) { }
 }
 // Voce italiana (se il telefono ce l'ha): guida l'allenamento a parole. Non blocca nulla se manca.
-let lastUtter = null;   // tenuta in memoria: su Chrome per Android, se viene "raccolta" prima della fine, la voce resta muta
-function itVoice() { try { return (window.speechSynthesis.getVoices() || []).find(x => /^it/i.test(x.lang)) || null; } catch (e) { return null; } }
-function say(text, force) {
+let lastUtter = null, busyUntil = 0;   // la frase resta in memoria: su Chrome per Android altrimenti può restare muta
+function itVoices() { try { return (window.speechSynthesis.getVoices() || []).filter(x => /^it([-_]|$)/i.test(x.lang || '')); } catch (e) { return []; } }
+function itVoice() { try { return Core.pickVoice(window.speechSynthesis.getVoices(), S.profile.voiceName); } catch (e) { return null; } }
+// pri: 'high' interrompe quel che sta dicendo (cambio blocco); 'low' (default) viene saltata se sta ancora parlando, così le frasi non si accavallano né si tagliano.
+// Restituisce true se la frase è partita.
+function say(text, pri, force) {
   if ((!S.profile.voice && !force) || !text) return false;
   try {
     const ss = window.speechSynthesis; if (!ss) return false;
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.02; u.volume = 1;
-    const v = itVoice(); if (v) u.voice = v;
-    lastUtter = u;
+    const now = performance.now();
+    if (pri !== 'high' && (now < busyUntil || ss.speaking)) return false;
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.volume = 1; u.pitch = 1;
+    u.rate = Math.max(0.7, Math.min(1.3, +S.profile.voiceRate || 1));
+    const v = itVoice(); if (v) { u.voice = v; u.lang = v.lang; }
+    lastUtter = u; busyUntil = now + Math.max(1500, text.length * 75 / u.rate);
     if (ss.speaking || ss.pending) ss.cancel();
     if (ss.paused) ss.resume();
     ss.speak(u);
@@ -741,7 +747,7 @@ function startRide() {
   logEvent('allenamento', `avvio: ${R.wk ? R.wk.name : 'libero'}, FTP ${S.profile.ftp}, ${R.mode}`);
   keepAwake(true);
   beep(660, 0.15);
-  if (!R.wk) say('Si parte, buona pedalata');
+  if (!R.wk) say((S.profile.name ? S.profile.name + ', buona' : 'Buona') + ' pedalata.', 'high');
   document.body.classList.add('riding');
   renderRide(true);
 }
@@ -759,11 +765,11 @@ function noteAdjust(kind) {
     if (last && last.k === 'intensity' && R.sec - last.at < 15) last.v = R.intensity; else R.events.push({ at: R.sec, k: 'intensity', v: R.intensity });
   }
 }
-function pauseRide(quiet) { if (R.state === 'running') { if (quiet !== true) { addEvent('pause'); R.pauseT = Date.now(); } R.state = 'paused'; autosave(); renderRide(true); } }
+function pauseRide(quiet) { if (R.state === 'running') { if (quiet !== true) { addEvent('pause'); R.pauseT = Date.now(); } R.state = 'paused'; if (quiet !== true) say('In pausa.', 'high'); autosave(); renderRide(true); } }
 function resumeRide() {
   if (R.state === 'paused') {
     if (R.pauseT) { R.events && R.events.push({ at: R.sec, k: 'resume', dur: Math.round((Date.now() - R.pauseT) / 1000) }); R.pauseT = 0; }
-    R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); renderRide(true);
+    R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); say('Si riparte.', 'high'); renderRide(true);
   }
 }
 function skipStep() {
@@ -776,12 +782,14 @@ function skipStep() {
   renderRide(true);
 }
 
+const wOf = (st, t) => Math.round(Core.stepTarget(st, t, S.profile.ftp) * R.intensity / 100);
 function announceStep(step, loc) {
-  const who = S.profile.name ? S.profile.name + ', ' : '';
-  if (step.free) { say(`${R.stepIdx === 0 ? who : ''}${step.label}: pedala libera per ${Core.sayDur(step.d)}`); return; }
-  const w = Math.round(targetW() || 0), up = step.b != null && step.a != null && Math.abs(step.b - step.a) > 0.02;
-  const lead = loc.i === 0 ? 'Si parte. ' : '';
-  say(`${lead}${step.label}: ${up ? 'in salita, da ' + Math.round(Core.stepTarget(step, 0, S.profile.ftp) * R.intensity / 100) + ' a ' + Math.round(Core.stepTarget(step, step.d, S.profile.ftp) * R.intensity / 100) : w} watt, per ${Core.sayDur(step.d)}`);
+  const first = loc.i === 0, who = first && S.profile.name ? S.profile.name + ', ' : '';
+  const lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
+  if (step.free) { say(`${lead}${step.label}. Pedala libera, ${Core.sayDur(step.d)}.`, 'high'); return; }
+  const up = step.b != null && step.a != null && Math.abs(step.b - step.a) > 0.02;
+  const body = up ? `${step.label}. In salita da ${wOf(step, 0)} a ${wOf(step, step.d)} watt, ${Core.sayDur(step.d)}.` : step.d < 30 ? `${step.label}. ${wOf(step, 0)} watt.` : `${step.label}. ${wOf(step, 0)} watt, per ${Core.sayDur(step.d)}.`;
+  say(lead + body, 'high');
 }
 // Segnali mentre pedali: sei in zona o no, avviso 10 secondi prima del cambio, incoraggiamenti.
 function coachCues(step, loc, p, c, hasCad) {
@@ -789,36 +797,38 @@ function coachCues(step, loc, p, c, hasCad) {
   const erg = ergActive();
   if (loc.left === 10 && step.d >= 25) {
     const nx = R.wk.steps[loc.i + 1];
-    if (nx) say(`Tra dieci secondi: ${nx.label}${nx.free ? ', libero' : ', ' + Math.round(Core.stepTarget(nx, 0, S.profile.ftp) * R.intensity / 100) + ' watt'}`);
+    if (nx) say(`Tra dieci secondi. ${nx.label}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
   }
   R.track = null;
-  if (!step.free && tg > 0 && loc.tIn >= (erg ? 12 : 8)) {
+  if (!step.free && tg > 0 && step.d >= 30 && loc.tIn >= (erg ? 12 : 8)) {
     const D = R.data, recent = D.p.slice(-6);
     const st = Core.powerStatus(recent, tg);
     R.track = st;
     if (st) {
       if (st.state === 'ok') {
         q.inz++; q.out = 0;
-        if (q.inz >= 3 && (!q.reached || q.wasOut)) {
-          beep(1320, 0.12); say(q.reached ? 'Di nuovo in zona' : 'In zona, così'); q.reached = true; q.wasOut = false; q.lastTrack = R.sec;
+        if (q.inz >= 3 && (!q.reached || q.wasOut) && say(q.reached ? 'Di nuovo in zona.' : 'In zona.', 'high')) {
+          beep(1320, 0.12); q.reached = true; q.wasOut = false; q.lastTrack = R.sec;
         }
       } else if (st.state !== 'near') {
         q.inz = 0; q.out++;
         const lim = erg ? 14 : 8;
         if (q.out >= lim) q.wasOut = true;
         if (q.out >= lim && R.sec - q.lastTrack >= 25) {
-          q.lastTrack = R.sec; const n = Math.abs(st.diff);
-          if (st.state === 'low') say(erg && hasCad && c < 70 ? 'Alza la cadenza, il rullo pensa al resto' : `Spingi un po' di più, mancano ${n} watt`);
-          else say(erg ? 'Cadenza costante, il rullo regola la resistenza' : `Alleggerisci un po', sei sopra di ${n} watt`);
+          const n = Core.roundW5(st.diff);
+          const msg = st.state === 'low'
+            ? (erg && hasCad && c < 70 ? 'Alza la cadenza: il rullo regola la resistenza.' : `Un po' più forte: mancano circa ${n} watt.`)
+            : (erg ? 'Mantieni la cadenza costante: il rullo regola la resistenza.' : `Un po' più leggero: sei sopra di circa ${n} watt.`);
+          if (say(msg)) q.lastTrack = R.sec;
         }
       } else { q.inz = 0; }
     }
   }
-  if (step.cad && hasCad && c != null && Math.abs(c - step.cad) > 10 && R.sec - (q.lastCad || -99) >= 30 && loc.tIn >= 10) { q.lastCad = R.sec; say(`Cadenza ${step.cad}`); }
-  if (S.profile.cheer && !step.free && tg > 0 && R.sec - q.lastCheer >= 150) {
+  if (step.cad && hasCad && c != null && Math.abs(c - step.cad) > 10 && R.sec - (q.lastCad || -99) >= 30 && loc.tIn >= 10) { if (say(`Cadenza ${step.cad}.`)) q.lastCad = R.sec; }
+  if (S.profile.cheer && !step.free && tg > 0 && R.sec - q.lastCheer >= 150 && R.sec - q.lastTrack >= 8) {
     const hard = tg >= S.profile.ftp * 0.75, mid = step.d >= 120 && loc.tIn >= step.d / 2 && loc.left > 40;
-    if (loc.left <= 30 && step.d >= 90 && hard) { q.lastCheer = R.sec; say(Core.cheer(true, q.n++)); }
-    else if (hard && mid) { q.lastCheer = R.sec; const ph = Core.cheer(false, q.n++); say(S.profile.name && q.n % 3 === 1 ? S.profile.name + ', ' + ph.charAt(0).toLowerCase() + ph.slice(1) : ph); }
+    if (loc.left <= 30 && loc.left > 8 && step.d >= 90 && hard) { if (say(Core.cheer(true, q.n))) { q.lastCheer = R.sec; q.n++; } }
+    else if (hard && mid) { const ph = Core.cheer(false, q.n); const nm = S.profile.name && q.n % 3 === 1; if (say(nm ? S.profile.name + ', ' + ph.charAt(0).toLowerCase() + ph.slice(1) : ph)) { q.lastCheer = R.sec; q.n++; } }
   }
 }
 
@@ -852,7 +862,7 @@ function onSecond() {
     if (R.cue && loc && R.state === 'running') coachCues(R.wk.steps[loc.i], loc, p, c, hasCad);
     if (loc && loc.left <= 3 && loc.left >= 1 && Core.locate(R.wk.steps, R.sec + loc.left)) beep(880, 0.09);
     if (!loc && !R.wkDone) {
-      R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6);
+      R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6); say('Allenamento completato. Ottimo lavoro.', 'high');
       R.banner = { text: 'Allenamento completato. Puoi continuare a pedalare libera o toccare Termina per salvare.', kind: 'ok' };
     }
   }
@@ -1841,7 +1851,7 @@ const Strava = (() => {
 function renderProfile() {
   const P = S.profile;
   $('pName').value = P.name; $('pFtp').value = P.ftp; $('pW').value = P.weight; $('pHr').value = P.hrMax;
-  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pCheer').checked = P.cheer !== false;
+  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pVoiceRate').value = String(P.voiceRate || 1); $('pCheer').checked = P.cheer !== false;
   $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   const lo = [0, 0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
   $('pZones').innerHTML = Core.ZONES.map((z, i) => `<div class="pz"><i class="dot" style="background:${z.color}"></i><span>Z${i + 1} ${z.name}</span><em>${i === 6 ? `oltre ${Math.round(lo[i] * P.ftp)} W` : `${Math.round(lo[i] * P.ftp)}–${Math.round(z.max * P.ftp) - 1} W`}</em></div>`).join('');
@@ -1857,11 +1867,11 @@ function bindProfile() {
   const save = () => {
     const P = S.profile, n = (id, a, b, d) => { const v = parseFloat($(id).value); return isFinite(v) ? clamp(Math.round(v), a, b) : d; };
     P.name = $('pName').value.trim(); P.ftp = n('pFtp', 40, 600, P.ftp); P.weight = n('pW', 30, 150, P.weight); P.hrMax = n('pHr', 120, 230, P.hrMax);
-    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.cheer = $('pCheer').checked;
+    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked;
     store.set('profile', P);
     $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   };
-  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
+  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
   $('pRamp').onclick = () => { if (R.state !== 'idle') return toast('Termina prima l’allenamento in corso'); loadWorkout('p-ramp'); };
   $('pExport').onclick = async () => {
     const sessions = (await Promise.all(store.get('sessions', []).map(s => db.get('s.' + s.id)))).filter(Boolean);
@@ -1883,8 +1893,10 @@ function bindProfile() {
     } catch (err) { toast('Backup non valido: ' + err.message); }
     e.target.value = '';
   };
-  const voiceInfo = () => { $('pVoiceInfo').textContent = !window.speechSynthesis ? 'Questo browser non ha la voce: resti con i soli bip.' : itVoice() ? 'Voce italiana trovata sul telefono.' : 'Voce italiana non trovata: se non senti nulla, installala dalle impostazioni di sintesi vocale del telefono.'; };
-  $('pVoiceTest').onclick = () => { unlockAudio(); unlockVoice(); voiceInfo(); const ok = say('Ciao! Così ti guiderò durante l’allenamento: soglia, 150 watt, per 5 minuti. In zona, così!', true); if (!ok) toast('Questo browser non riesce a parlare'); else toast('Se non senti nulla: volume alzato, telefono non in silenzioso'); };
+  const fillVoices = () => { const sel = $('pVoiceSel'), cur = S.profile.voiceName || ''; sel.innerHTML = '<option value="">Automatica (la più naturale)</option>' + itVoices().map(v => `<option value="${esc(v.name)}">${esc(v.name)}${v.localService ? '' : ' · online'}</option>`).join(''); sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; };
+  const voiceInfo = () => { fillVoices(); $('pVoiceInfo').textContent = !window.speechSynthesis ? 'Questo browser non ha la voce: resti con i soli bip.' : itVoice() ? 'Voce italiana trovata sul telefono.' : 'Voce italiana non trovata: se non senti nulla, installala dalle impostazioni di sintesi vocale del telefono.'; };
+  $('pVoiceSel').addEventListener('change', () => { S.profile.voiceName = $('pVoiceSel').value; store.set('profile', S.profile); });
+  $('pVoiceTest').onclick = () => { unlockAudio(); unlockVoice(); voiceInfo(); const ok = say((S.profile.name ? 'Ciao ' + S.profile.name + '. ' : 'Ciao. ') + 'Sono la voce di Rullo: ti guiderò durante l’allenamento. Soglia. 150 watt, per 5 minuti. In zona.', 'high', true); if (!ok) toast('Questo browser non riesce a parlare'); else toast('Se non senti nulla: volume alzato, telefono non in silenzioso'); };
   if (window.speechSynthesis) { try { window.speechSynthesis.onvoiceschanged = voiceInfo; } catch (e) { } } voiceInfo();
   $('pDemo').onclick = () => { connectDemo(); showView('ride'); };
   const diagText = () => [`Rullo ${APP_VERSION}`, navigator.userAgent, `Bluetooth web: ${navigator.bluetooth ? 'sì' : 'no'}; schermo acceso: ${'wakeLock' in navigator ? 'sì' : 'no'}; archivio: ${db.usingIdb ? 'IndexedDB' : 'localStorage'}; installata: ${matchMedia('(display-mode: standalone)').matches ? 'sì' : 'no'}`, `Allenamenti salvati: ${store.get('sessions', []).length}`, '', ...LOG].join('\n');

@@ -540,11 +540,30 @@ const Core = (() => {
     const m = Math.floor(s / 60), r = s % 60;
     return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
   }
-  const CHEERS = ['Ottimo ritmo!', 'Stai andando forte!', 'Continua così!', 'Bella pedalata, tieni duro!', 'Respira e rilassa le spalle.', 'Sei in controllo, vai avanti!', 'Che costanza, bravi i tuoi muscoli!'];
-  const CHEERS_END = ['Ancora poco, forza!', 'Ci sei quasi, dai!', 'Ultimi secondi, spingi!', 'Tieni duro, è quasi finita!'];
+  const CHEERS = ['Ottimo ritmo.', 'Stai andando bene, continua così.', 'Pedalata fluida: respira e rilassa le spalle.', 'Sei in controllo.', 'Bel lavoro, mantieni questo ritmo.', 'Molto bene, la costanza paga.'];
+  const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, dai tutto.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
+  // Voce italiana migliore tra quelle del telefono: se l'utente ne ha scelta una, quella; altrimenti la più naturale (premium/enhanced/neural, poi locale).
+  function voiceScore(v) {
+    const n = (v.name || '') + ' ' + (v.voiceURI || '');
+    let sc = 0;
+    if (/^it([-_]IT)?$/i.test(v.lang || '')) sc += 1;
+    if (/premium|enhanced|migliorat|natural|neural|wavenet/i.test(n)) sc += 6;
+    if (/google/i.test(n)) sc += 2;
+    if (v.localService) sc += 3;
+    if (/compact|espeak|robot|novelty/i.test(n)) sc -= 4;
+    return sc;
+  }
+  function pickVoice(voices, wanted) {
+    const it = (voices || []).filter(v => /^it([-_]|$)/i.test(v.lang || ''));
+    if (!it.length) return null;
+    if (wanted) { const w = it.find(v => v.name === wanted); if (w) return w; }
+    return it.slice().sort((a, b) => voiceScore(b) - voiceScore(a))[0];
+  }
+  // Watt detti a voce: arrotondati a 5 (mai meno di 5), così non suona da robot.
+  const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
-  return { UUID, powerStatus, sayDur, cheer, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+  return { UUID, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();
