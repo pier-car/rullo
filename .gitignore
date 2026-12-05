@@ -8,3 +8,10 @@ desktop/node_modules/
 desktop/dist/
 desktop/app/
 src/test/*.pdf
+mobile/node_modules/
+mobile/www/
+mobile/android/local.properties
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/.gradle/
+mobile/android/capacitor-cordova-android-plugins/

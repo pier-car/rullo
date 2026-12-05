@@ -440,6 +440,13 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
       <label class="fld"><span>Velocità della voce</span><select id="pVoiceRate"><option value="0.9">Più lenta</option><option value="1">Normale</option><option value="1.12">Più veloce</option></select></label>
       <div class="fld wide"><button class="btn subtle" id="pVoiceTest" type="button">Prova la voce</button><small class="muted" id="pVoiceInfo"></small></div>
     </div>
+    <div class="section" id="bridgeBox" hidden>
+      <h3>Orologio o ciclocomputer</h3>
+      <label class="switch"><input id="pBridge" type="checkbox"> Mostra il rullo all’orologio come sensore Bluetooth</label>
+      <p class="muted" id="pBridgeInfo"></p>
+      <ol class="steps"><li>Attiva qui l’interruttore.</li><li>Sull’orologio aggiungi un nuovo sensore Bluetooth e scegli <b>Rullo</b> (misuratore di potenza).</li><li>Sull’orologio avvia l’attività <b>Bici indoor</b>, poi premi Avvia qui.</li></ol>
+      <p class="muted">L’orologio registra potenza, cadenza e velocità come con un rullo qualsiasi. Tieni lo schermo del telefono acceso durante l’allenamento.</p>
+    </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
   </div>
   <div class="section"><h3>Le tue zone di potenza</h3><div class="zones" id="pZones"></div></div>

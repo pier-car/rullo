@@ -119,7 +119,7 @@ async function migrateSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
 const S = {
   profile: Object.assign({}, DEFAULT_PROFILE, store.get('profile', {})),
   custom: store.get('workouts', []),
@@ -2022,7 +2022,7 @@ function maybeWelcome() {
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; const b = $('pInstall'); if (b) b.hidden = false; });
 function registerSW() {
-  if (window.rulloDesktop) return;                        // app per computer: i file sono già nel pacchetto, niente service worker
+  if (window.rulloDesktop || window.rulloAndroid) return;                        // app per computer: i file sono già nel pacchetto, niente service worker
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || local)) {
     navigator.serviceWorker.register('sw.js').catch(e => logEvent('app', 'service worker: ' + e.message));
@@ -2040,6 +2040,32 @@ function bindKeys() {
     else if (e.key === 'ArrowRight' && !$('adjSim').hidden) click('[data-gear="1"]');
     else if (e.key === 'ArrowLeft' && !$('adjSim').hidden) click('[data-gear="-1"]');
   });
+}
+
+/* ---------- App Android (solo se l'involucro nativo espone window.rulloAndroid) ---------- */
+// Valori correnti che il ponte manda all'orologio una volta al secondo.
+window.rulloLive = () => { const cn = cadNow(); return { power: livePower() || 0, cadence: cn.v || 0, speed: fresh() && S.live.speed != null ? S.live.speed : 0 }; };
+function androidSetup() {
+  const A = window.rulloAndroid; if (!A) return;
+  $('pInstall') && ($('pInstall').style.display = 'none');
+  const box = $('bridgeBox'); if (!box) return; box.hidden = false;
+  const sw = $('pBridge'), info = $('pBridgeInfo');
+  const show = st => {
+    sw.checked = !!st.running;
+    info.textContent = st.error ? st.error
+      : !st.running ? 'Spento: l’orologio non vede il rullo.'
+      : st.clients ? (st.listening ? 'Orologio collegato: sta ricevendo potenza, cadenza e velocità.' : 'Orologio collegato, in attesa che attivi il sensore.')
+      : 'Acceso: in attesa che l’orologio cerchi il sensore «Rullo».';
+  };
+  A.bridge.onState(show); show(A.bridge.state);
+  A.onSaved = (name, where, err) => toast(err ? 'File non salvato: ' + (err.message || err) : `Salvato in ${where || 'Download'}`);
+  const turn = async on => {
+    S.profile.watchBridge = on; store.set('profile', S.profile);
+    try { on ? await A.bridge.start(window.rulloLive) : await A.bridge.stop(); } catch (e) { S.profile.watchBridge = false; store.set('profile', S.profile); }
+    show(A.bridge.state);
+  };
+  sw.onchange = () => turn(sw.checked);
+  if (S.profile.watchBridge) A.bridge.start(window.rulloLive).catch(() => { S.profile.watchBridge = false; store.set('profile', S.profile); show(A.bridge.state); });
 }
 
 /* ---------- App per computer (solo se il programma espone window.rulloDesktop) ---------- */
@@ -2076,6 +2102,7 @@ function init() {
   $('banner').onclick = () => { if (R.banner && R.banner.ios) bluefySheet(); };
   showView('ride');
   desktopSetup();
+  androidSetup();
   maybeWelcome();
   Strava.handleRedirect().then(() => { Strava.render(); Strava.sync({ quiet: true }); });
   window.addEventListener('online', () => Strava.sync({ quiet: true }));
