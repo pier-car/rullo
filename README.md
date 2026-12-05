@@ -23,6 +23,7 @@ https://pier-car.github.io/rullo/
 | `src/strava-worker.js`, `src/STRAVA_SETUP.md` | servizio Cloudflare e guida per Strava (facoltativi) |
 | `src/test/` | prove automatiche con rullo, cardio e sensore simulati |
 | `desktop/` | app per Windows e Mac (Electron): vedi “App desktop” |
+| `mobile/` | app per Android (Capacitor) con il ponte verso l'orologio: vedi `mobile/README.md` e `mobile/ISTRUZIONI.md` |
 
 ## Modificare e provare
 

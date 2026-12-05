@@ -1,0 +1,17 @@
+{
+  "appId": "com.rullo.app",
+  "appName": "Rullo",
+  "webDir": "www",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Ricerca dispositivi…",
+        "cancel": "Annulla",
+        "availableDevices": "Dispositivi trovati",
+        "noDeviceFound": "Nessun dispositivo trovato"
+      }
+    }
+  },
+  "backgroundColor": "#0b1020"
+}

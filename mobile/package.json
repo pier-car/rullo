@@ -1,0 +1,20 @@
+{
+  "name": "rullo-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "App Android di Rullo: la stessa app web in un involucro nativo, con il Bluetooth nativo e il ponte verso l'orologio.",
+  "scripts": {
+    "web": "node scripts/copy-web.js",
+    "sync": "npm run web && npx cap sync android",
+    "apk": "npm run sync && cd android && ./gradlew assembleDebug",
+    "test": "node test/shim.test.js"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "7.3.2",
+    "@capacitor/android": "7.6.10",
+    "@capacitor/core": "7.6.10"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.10"
+  }
+}
