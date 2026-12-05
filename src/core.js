@@ -524,7 +524,27 @@ const Core = (() => {
     return w.bytes();
   }
 
-  return { UUID, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+
+  // Scostamento dall'obiettivo sugli ultimi secondi: 'ok' entro ±5% (o ±4 W), 'near' entro ±10%, poi 'low' / 'high'.
+  function powerStatus(recent, target) {
+    if (!target || target <= 0 || !recent || recent.length < 4) return null;
+    const m = mean(recent), d = Math.round(m - target), pct = (m - target) / target * 100;
+    const a = Math.abs(pct), ad = Math.abs(d);
+    const state = (a <= 5 || ad <= 4) ? 'ok' : a <= 10 ? 'near' : d < 0 ? 'low' : 'high';
+    return { state, diff: d, pct };
+  }
+  // Durata detta a voce: 90 → «1 minuto e 30», 300 → «5 minuti», 45 → «45 secondi».
+  function sayDur(s) {
+    s = Math.round(s);
+    if (s < 60) return s + ' secondi';
+    const m = Math.floor(s / 60), r = s % 60;
+    return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
+  }
+  const CHEERS = ['Ottimo ritmo!', 'Stai andando forte!', 'Continua così!', 'Bella pedalata, tieni duro!', 'Respira e rilassa le spalle.', 'Sei in controllo, vai avanti!', 'Che costanza, bravi i tuoi muscoli!'];
+  const CHEERS_END = ['Ancora poco, forza!', 'Ci sei quasi, dai!', 'Ultimi secondi, spingi!', 'Tieni duro, è quasi finita!'];
+  const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
+
+  return { UUID, powerStatus, sayDur, cheer, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();
