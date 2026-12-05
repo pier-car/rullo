@@ -1,4 +1,4 @@
-# Prove della 2.8: voce che guida, segnale «in zona», incoraggiamenti.
+# Prove della 2.8/2.9: voce che guida, segnale «in zona», incoraggiamenti.
 import asyncio, os
 from playwright.async_api import async_playwright
 from fontroute import setup
@@ -52,6 +52,9 @@ async def main():
         await pg.evaluate("S.profile.voice=true; S.profile.cheer=false; window.__said.length=0; R.cue.lastCheer=-999; R.sec=20+164; R.ms=(20+165)*1000"); await pg.wait_for_timeout(2500)
         said = await pg.evaluate("window.__said")
         ok('senza incoraggiamenti non dice frasi motivazionali', not any(any(c.lower() in t.lower() for c in CH+['Ancora poco','Ci sei quasi','Ultimi secondi','Tieni duro']) for t in said), said)
+        await pg.evaluate("S.profile.voice=false; window.__said.length=0"); await pg.evaluate("document.getElementById('pVoiceTest').click()")
+        ok('«Prova la voce» parla anche con la voce spenta nel profilo', 'watt' in (await pg.evaluate("window.__said.join('|')")))
+        ok('stato della voce mostrato', 'non trovata' in await pg.inner_text('#pVoiceInfo'))
         ok('profilo: due interruttori nella scheda', await pg.evaluate("!!document.getElementById('pVoice') && !!document.getElementById('pCheer')"))
         ok('nessun errore di pagina', not errs, errs)
         await b.close()
