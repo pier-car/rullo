@@ -178,7 +178,7 @@ body.riding .pick{display:none}
 .form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2)}
 .fld.wide{grid-column:1/-1}
-.fld input,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:17px;color:var(--ink);width:100%}
+.fld input,.fld select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:17px;color:var(--ink);width:100%}
 .sheet .fld input,.sheet textarea{background:var(--bg)}
 .fld .hint{font-size:13px}
 .switch{display:flex;align-items:center;gap:10px;font-weight:500;grid-column:1/-1;padding:6px 0}
@@ -436,6 +436,8 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
       <label class="switch"><input id="pSound" type="checkbox"> Segnali acustici ai cambi di blocco</label>
       <label class="switch"><input id="pVoice" type="checkbox"> Voce che guida l’allenamento (cambi di blocco, «in zona», cadenza)</label>
       <label class="switch"><input id="pCheer" type="checkbox"> Frasi di incoraggiamento</label>
+      <label class="fld"><span>Voce</span><select id="pVoiceSel"><option value="">Automatica</option></select></label>
+      <label class="fld"><span>Velocità della voce</span><select id="pVoiceRate"><option value="0.9">Più lenta</option><option value="1">Normale</option><option value="1.12">Più veloce</option></select></label>
       <div class="fld wide"><button class="btn subtle" id="pVoiceTest" type="button">Prova la voce</button><small class="muted" id="pVoiceInfo"></small></div>
     </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
