@@ -436,6 +436,7 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
       <label class="switch"><input id="pSound" type="checkbox"> Segnali acustici ai cambi di blocco</label>
       <label class="switch"><input id="pVoice" type="checkbox"> Voce che guida l’allenamento (cambi di blocco, «in zona», cadenza)</label>
       <label class="switch"><input id="pCheer" type="checkbox"> Frasi di incoraggiamento</label>
+      <div class="fld wide"><button class="btn subtle" id="pVoiceTest" type="button">Prova la voce</button><small class="muted" id="pVoiceInfo"></small></div>
     </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
   </div>
@@ -1064,7 +1065,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/' };
 /* ======================================================== */
-const APP_VERSION = '2.8';
+const APP_VERSION = '2.9';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1214,14 +1215,24 @@ function beep(freq = 880, dur = 0.12) {
   } catch (e) { }
 }
 // Voce italiana (se il telefono ce l'ha): guida l'allenamento a parole. Non blocca nulla se manca.
-function say(text) {
-  if (!S.profile.voice || !text) return;
+let lastUtter = null;   // tenuta in memoria: su Chrome per Android, se viene "raccolta" prima della fine, la voce resta muta
+function itVoice() { try { return (window.speechSynthesis.getVoices() || []).find(x => /^it/i.test(x.lang)) || null; } catch (e) { return null; } }
+function say(text, force) {
+  if ((!S.profile.voice && !force) || !text) return false;
   try {
-    const ss = window.speechSynthesis; if (!ss) return;
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.02;
-    const v = (ss.getVoices() || []).find(x => /^it/i.test(x.lang)); if (v) u.voice = v;
-    ss.cancel(); ss.speak(u);
-  } catch (e) { }
+    const ss = window.speechSynthesis; if (!ss) return false;
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.rate = 1.02; u.volume = 1;
+    const v = itVoice(); if (v) u.voice = v;
+    lastUtter = u;
+    if (ss.speaking || ss.pending) ss.cancel();
+    if (ss.paused) ss.resume();
+    ss.speak(u);
+    return true;
+  } catch (e) { return false; }
+}
+// Sblocca la voce con il tocco su Avvia (iPhone e Android la permettono solo dopo un tocco)
+function unlockVoice() {
+  try { const ss = window.speechSynthesis; if (!ss) return; ss.getVoices(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; lastUtter = u; ss.speak(u); } catch (e) { }
 }
 async function keepAwake(on) {
   if (window.rulloDesktop) { try { window.rulloDesktop.keepAwake(on); } catch (e) { } }   // app per computer: lo schermo lo tiene acceso il programma
@@ -1741,7 +1752,7 @@ function applyControl() {
 // Avviso (una volta per allenamento) se di solito usa il cardio ma ora non c'è: non blocca, si può partire lo stesso.
 function hrMissing() { return !S.profile.hrWarnOff && store.get('hrOnce', false) && !R.hrAsked && (!S.hr || S.hrState === 'off') && liveHr() == null; }
 function startRide() {
-  unlockAudio();
+  unlockAudio(); unlockVoice();
   if (R.state === 'idle' && S.trainer && S.trainerState !== 'off' && hrMissing()) {
     R.hrAsked = true;
     sheet(`<h2>Il cardio non è collegato</h2><p>Il cardio non è collegato: nel file e nel report del coach non ci sarà la frequenza.</p>
@@ -1769,6 +1780,7 @@ function startRide() {
   logEvent('allenamento', `avvio: ${R.wk ? R.wk.name : 'libero'}, FTP ${S.profile.ftp}, ${R.mode}`);
   keepAwake(true);
   beep(660, 0.15);
+  if (!R.wk) say('Si parte, buona pedalata');
   document.body.classList.add('riding');
   renderRide(true);
 }
@@ -2910,6 +2922,9 @@ function bindProfile() {
     } catch (err) { toast('Backup non valido: ' + err.message); }
     e.target.value = '';
   };
+  const voiceInfo = () => { $('pVoiceInfo').textContent = !window.speechSynthesis ? 'Questo browser non ha la voce: resti con i soli bip.' : itVoice() ? 'Voce italiana trovata sul telefono.' : 'Voce italiana non trovata: se non senti nulla, installala dalle impostazioni di sintesi vocale del telefono.'; };
+  $('pVoiceTest').onclick = () => { unlockAudio(); unlockVoice(); voiceInfo(); const ok = say('Ciao! Così ti guiderò durante l’allenamento: soglia, 150 watt, per 5 minuti. In zona, così!', true); if (!ok) toast('Questo browser non riesce a parlare'); else toast('Se non senti nulla: volume alzato, telefono non in silenzioso'); };
+  if (window.speechSynthesis) { try { window.speechSynthesis.onvoiceschanged = voiceInfo; } catch (e) { } } voiceInfo();
   $('pDemo').onclick = () => { connectDemo(); showView('ride'); };
   const diagText = () => [`Rullo ${APP_VERSION}`, navigator.userAgent, `Bluetooth web: ${navigator.bluetooth ? 'sì' : 'no'}; schermo acceso: ${'wakeLock' in navigator ? 'sì' : 'no'}; archivio: ${db.usingIdb ? 'IndexedDB' : 'localStorage'}; installata: ${matchMedia('(display-mode: standalone)').matches ? 'sì' : 'no'}`, `Allenamenti salvati: ${store.get('sessions', []).length}`, '', ...LOG].join('\n');
   $('pLogShow').onclick = () => sheet(`<h2>Registro diagnostico</h2><p class="muted">Gli ultimi eventi di collegamento e allenamento. Se qualcosa non va, condividilo.</p><pre class="log">${esc(diagText())}</pre>`, { wide: true });
