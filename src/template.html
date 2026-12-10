@@ -353,6 +353,25 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 }
 @media (min-width:760px){.view{padding-left:24px;padding-right:24px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---------- Finestra mini ---------- */
+.mini-btn{padding:7px 12px}
+.minwin[hidden]{display:none!important}
+.minwin{position:fixed;inset:0;z-index:50;display:grid;grid-template-columns:1fr auto;grid-template-areas:"pw left" "tgt tgt" "bar bar" "step step" "msg msg" "foot foot";align-content:center;gap:3px 10px;padding:8px 12px;background:var(--bg);color:var(--ink);overflow:hidden}
+.mi-pw{grid-area:pw;font:600 clamp(34px,min(30vh,22vw),120px)/.95 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mi-pw small{font-size:.32em;color:var(--ink2);margin-left:3px}
+.minwin[data-s="ok"] .mi-pw b{color:var(--ok)}.minwin[data-s="low"] .mi-pw b,.minwin[data-s="high"] .mi-pw b{color:var(--warn)}
+.mi-left{grid-area:left;align-self:center;font:600 clamp(22px,min(18vh,12vw),72px)/1 var(--num);font-variant-numeric:tabular-nums}
+.mi-left.soon{color:var(--warn)}
+.mi-tgt{grid-area:tgt;font-weight:600;font-size:clamp(13px,6.5vh,20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-bar{grid-area:bar;height:5px;border-radius:3px;background:var(--surface2);overflow:hidden}.mi-bar i{display:block;height:100%;width:0;background:var(--ink2)}
+.mi-step{grid-area:step;color:var(--ink2);font-size:clamp(12px,5.5vh,16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-msg{grid-area:msg;font-size:13px;line-height:1.25;border-left:3px solid var(--warn);padding-left:6px}
+.mi-foot{grid-area:foot;display:flex;align-items:center;gap:10px;font-size:clamp(12px,5.5vh,16px);color:var(--ink2)}
+.mi-foot b{color:var(--ink);font:600 1.25em var(--num)}
+.mi-foot .btn{min-height:32px;padding:4px 10px;font-size:13px}.mi-foot .btn[data-m="pause"]{margin-left:auto}
+body.mini-on>*:not(#mini){display:none!important}
+body.mini-on::before{display:none}
+body.mini-doc{margin:0;overflow:hidden}
 </style>
 </head>
 <body>
@@ -361,6 +380,7 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
   <header class="ride-top">
     <button class="dev" id="devTrainer" data-state="off"><i></i><span>Collega rullo</span></button>
     <button class="dev" id="devHr" data-state="off"><i></i><span>Collega cardio</span></button>
+    <button class="dev mini-btn" id="bMini" hidden title="Allenamento in una finestrella sopra le altre (per guardare un film)"><span>Mini</span></button>
     <div class="clock" id="clock" aria-label="Tempo">0:00</div>
   </header>
   <div class="banner" id="banner" hidden role="status"></div>
@@ -482,6 +502,15 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
   </div>
 </section>
 </main>
+<div class="minwin" id="mini" hidden aria-label="Allenamento in corso">
+  <div class="mi-pw"><b data-m="pw">–</b><small>W</small></div>
+  <div class="mi-left" data-m="left"></div>
+  <div class="mi-tgt"><span data-m="tgt"></span> <span class="pill trk" data-m="trk" hidden></span></div>
+  <div class="mi-bar"><i data-m="bar"></i></div>
+  <div class="mi-step" data-m="step"></div>
+  <div class="mi-msg" data-m="msg" hidden></div>
+  <div class="mi-foot"><span><b data-m="cad">–</b> rpm</span><span><b data-m="hr">–</b> bpm</span><button class="btn" data-m="pause">Pausa</button><button class="btn" data-m="close" title="Torna alla schermata completa">Ingrandisci</button></div>
+</div>
 
 <nav class="tabs" aria-label="Sezioni">
   <button data-v="ride" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/></svg>Allenati</button>
