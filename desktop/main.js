@@ -66,6 +66,7 @@ function loadWindowState() {
 function saveWindowState(win) {
   try {
     if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+    if (miniPrev) { fs.writeFileSync(stateFile(), JSON.stringify({ ...miniPrev.bounds, maximized: miniPrev.max })); return; }
     fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
   } catch (e) { }
 }
@@ -78,7 +79,7 @@ function createWindow() {
     width: st.width || 1100, height: st.height || 760, x: st.x, y: st.y,
     minWidth: 480, minHeight: 640, show: false, backgroundColor: BG, title: 'Rullo', autoHideMenuBar: true,
     ...(fs.existsSync(icon) ? { icon } : {}),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: DEVTOOLS, spellcheck: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: DEVTOOLS, spellcheck: false, backgroundThrottling: false }
   });
   mainWin = win;
   win.once('ready-to-show', () => { if (st.maximized) win.maximize(); win.show(); });
@@ -125,6 +126,35 @@ ipcMain.on('rullo:keep-awake', (e, on) => {
   if (!fromApp(e)) return;
   if (on && blockerId == null) blockerId = powerSaveBlocker.start('prevent-display-sleep');
   else if (!on) releaseAwake();
+});
+
+/* ---------- Finestra mini ---------- */
+// L'allenamento in una finestrella nell'angolo in basso a destra, sopra le altre app (anche sopra un film).
+let miniPrev = null;
+const MINI_W = 340, MINI_H = 230;
+ipcMain.handle('rullo:mini', async (e, on) => {
+  const win = mainWin;
+  if (!fromApp(e) || !win || win.isDestroyed()) return false;
+  const mac = process.platform === 'darwin';
+  if (on && !miniPrev) {
+    if (win.isFullScreen()) await new Promise(r => { win.once('leave-full-screen', r); win.setFullScreen(false); setTimeout(r, 1500); });
+    miniPrev = { bounds: win.getNormalBounds(), max: win.isMaximized() };
+    if (win.isMaximized()) win.unmaximize();
+    const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+    win.setMinimumSize(240, 150);
+    win.setBounds({ x: wa.x + wa.width - MINI_W - 16, y: wa.y + wa.height - MINI_H - 16, width: MINI_W, height: MINI_H });
+    win.setAlwaysOnTop(true, 'floating');
+    if (mac) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } else if (!on && miniPrev) {
+    const p = miniPrev; miniPrev = null;
+    win.setAlwaysOnTop(false);
+    if (mac) win.setVisibleOnAllWorkspaces(false);
+    win.setMinimumSize(480, 640);
+    win.setBounds(p.bounds);
+    if (p.max) win.maximize();
+    win.focus();
+  }
+  return true;
 });
 
 /* ---------- Selettore Bluetooth ---------- */

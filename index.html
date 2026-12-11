@@ -353,6 +353,25 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 }
 @media (min-width:760px){.view{padding-left:24px;padding-right:24px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ---------- Finestra mini ---------- */
+.mini-btn{padding:7px 12px}
+.minwin[hidden]{display:none!important}
+.minwin{position:fixed;inset:0;z-index:50;display:grid;grid-template-columns:1fr auto;grid-template-areas:"pw left" "tgt tgt" "bar bar" "step step" "msg msg" "foot foot";align-content:center;gap:3px 10px;padding:8px 12px;background:var(--bg);color:var(--ink);overflow:hidden}
+.mi-pw{grid-area:pw;font:600 clamp(34px,min(30vh,22vw),120px)/.95 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mi-pw small{font-size:.32em;color:var(--ink2);margin-left:3px}
+.minwin[data-s="ok"] .mi-pw b{color:var(--ok)}.minwin[data-s="low"] .mi-pw b,.minwin[data-s="high"] .mi-pw b{color:var(--warn)}
+.mi-left{grid-area:left;align-self:center;font:600 clamp(22px,min(18vh,12vw),72px)/1 var(--num);font-variant-numeric:tabular-nums}
+.mi-left.soon{color:var(--warn)}
+.mi-tgt{grid-area:tgt;font-weight:600;font-size:clamp(13px,6.5vh,20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-bar{grid-area:bar;height:5px;border-radius:3px;background:var(--surface2);overflow:hidden}.mi-bar i{display:block;height:100%;width:0;background:var(--ink2)}
+.mi-step{grid-area:step;color:var(--ink2);font-size:clamp(12px,5.5vh,16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mi-msg{grid-area:msg;font-size:13px;line-height:1.25;border-left:3px solid var(--warn);padding-left:6px}
+.mi-foot{grid-area:foot;display:flex;align-items:center;gap:10px;font-size:clamp(12px,5.5vh,16px);color:var(--ink2)}
+.mi-foot b{color:var(--ink);font:600 1.25em var(--num)}
+.mi-foot .btn{min-height:32px;padding:4px 10px;font-size:13px}.mi-foot .btn[data-m="pause"]{margin-left:auto}
+body.mini-on>*:not(#mini){display:none!important}
+body.mini-on::before{display:none}
+body.mini-doc{margin:0;overflow:hidden}
 </style>
 </head>
 <body>
@@ -361,6 +380,7 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
   <header class="ride-top">
     <button class="dev" id="devTrainer" data-state="off"><i></i><span>Collega rullo</span></button>
     <button class="dev" id="devHr" data-state="off"><i></i><span>Collega cardio</span></button>
+    <button class="dev mini-btn" id="bMini" hidden title="Allenamento in una finestrella sopra le altre (per guardare un film)"><span>Mini</span></button>
     <div class="clock" id="clock" aria-label="Tempo">0:00</div>
   </header>
   <div class="banner" id="banner" hidden role="status"></div>
@@ -482,6 +502,15 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
   </div>
 </section>
 </main>
+<div class="minwin" id="mini" hidden aria-label="Allenamento in corso">
+  <div class="mi-pw"><b data-m="pw">–</b><small>W</small></div>
+  <div class="mi-left" data-m="left"></div>
+  <div class="mi-tgt"><span data-m="tgt"></span> <span class="pill trk" data-m="trk" hidden></span></div>
+  <div class="mi-bar"><i data-m="bar"></i></div>
+  <div class="mi-step" data-m="step"></div>
+  <div class="mi-msg" data-m="msg" hidden></div>
+  <div class="mi-foot"><span><b data-m="cad">–</b> rpm</span><span><b data-m="hr">–</b> bpm</span><button class="btn" data-m="pause">Pausa</button><button class="btn" data-m="close" title="Torna alla schermata completa">Ingrandisci</button></div>
+</div>
 
 <nav class="tabs" aria-label="Sezioni">
   <button data-v="ride" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 13l4-4M12 3v2"/></svg>Allenati</button>
@@ -1093,7 +1122,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/' };
 /* ======================================================== */
-const APP_VERSION = '2.10';
+const APP_VERSION = '2.11';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1989,6 +2018,7 @@ function tick() {
   const full = R.sec !== R._fullSec;
   R._fullSec = R.sec;
   renderRide(full);
+  Mini.update();
 }
 
 function finishRide() {
@@ -2170,6 +2200,7 @@ function renderDevices() {
   const hs = S.hrState;
   set($('devHr'), hs === 'off' && S.trainer?.isDemo ? 'on' : hs, hs === 'on' ? 'Cardio' : hs === 'reconnecting' ? 'Riconnessione…' : hs === 'connecting' ? 'Collego…' : (S.trainer?.isDemo ? 'Cardio demo' : 'Collega cardio'));
 }
+const trackLabel = tr => tr.state === 'ok' ? 'In zona' : tr.state === 'near' ? (tr.diff < 0 ? 'Quasi, un po\' di più' : 'Quasi, un po\' meno') : tr.diff < 0 ? `Spingi +${-tr.diff} W` : `Alleggerisci −${tr.diff} W`;
 function renderRide(full) {
   if ($('v-ride').hidden) return;
   const ftp = S.profile.ftp;
@@ -2188,8 +2219,7 @@ function renderRide(full) {
   // segnale «in zona»
   const tr = R.state === 'running' ? R.track : null;
   if (tr && (erg || (R.wk && tg != null))) {
-    const lbl = tr.state === 'ok' ? 'In zona' : tr.state === 'near' ? (tr.diff < 0 ? 'Quasi, un po\' di più' : 'Quasi, un po\' meno') : tr.diff < 0 ? `Spingi +${-tr.diff} W` : `Alleggerisci −${tr.diff} W`;
-    $('tgtLine').innerHTML += ` <span class="pill trk" data-s="${tr.state}">${lbl}</span>`;
+    $('tgtLine').innerHTML += ` <span class="pill trk" data-s="${tr.state}">${trackLabel(tr)}</span>`;
   }
   // nastro zone
   const top = 1.6;
@@ -2259,6 +2289,109 @@ function renderRide(full) {
   $('bResume').hidden = st !== 'paused';
   $('bSkip').hidden = st === 'idle' || !R.wk || !curLoc();
   $('bEnd').hidden = st === 'idle';
+}
+
+/* ---------- Finestra mini: allenamento in piccolo sopra un film ---------- */
+// Chrome/Edge su computer: finestrella sempre in primo piano (Picture-in-Picture di una pagina).
+// App per computer: la finestra stessa si rimpicciolisce in un angolo e resta sopra le altre.
+const Mini = (() => {
+  let on = false, pip = null, el = null;
+  const f = {};
+  const desk = () => !!(window.rulloDesktop && window.rulloDesktop.mini);
+  const docPip = () => !window.rulloDesktop && !window.rulloAndroid && 'documentPictureInPicture' in window;
+  const supported = () => desk() || docPip();
+  function setup() {
+    el = $('mini');
+    el.querySelectorAll('[data-m]').forEach(x => { f[x.dataset.m] = x; });
+    f.pause.onclick = () => { if (R.state === 'running') pauseRide(); else if (R.state === 'paused') resumeRide(); update(); };
+    f.close.onclick = close;
+    $('bMini').hidden = !supported();
+    $('bMini').onclick = open;
+  }
+  async function open() {
+    if (on || !supported()) return;
+    if (desk()) {
+      on = true; el.hidden = false; document.body.classList.add('mini-on'); update();
+      try { await window.rulloDesktop.mini(true); } catch (e) { back(); return toast('Finestra mini non disponibile'); }
+    } else {
+      try { pip = await window.documentPictureInPicture.requestWindow({ width: 340, height: 220 }); }
+      catch (e) { return toast('Finestra mini non disponibile in questo browser'); }
+      const d = pip.document;
+      document.querySelectorAll('style, link[rel="stylesheet"]').forEach(x => d.head.append(x.cloneNode(true)));
+      if (document.documentElement.dataset.theme) d.documentElement.dataset.theme = document.documentElement.dataset.theme;
+      d.title = 'Rullo'; d.body.className = 'mini-doc';
+      d.body.append(el); on = true; el.hidden = false;
+      pip.addEventListener('pagehide', back, { once: true });
+      update();
+    }
+    logEvent('app', 'finestra mini aperta');
+  }
+  function back() {
+    if (!on) return;
+    on = false; pip = null; el.hidden = true;
+    document.body.classList.remove('mini-on');
+    if (el.ownerDocument !== document) document.body.append(el);
+    renderRide(true);
+  }
+  function close() {
+    if (!on) return;
+    if (pip) { pip.close(); back(); return; }
+    back();
+    try { window.rulloDesktop.mini(false); } catch (e) { }
+  }
+  function update() {
+    if (!on) return;
+    const ftp = S.profile.ftp, pw = livePower(), loc = curLoc(), step = loc ? R.wk.steps[loc.i] : null;
+    const tg = targetW(), erg = ergActive(), st = R.state;
+    const tr = st === 'running' && R.track && R.track.state && (erg || (R.wk && tg != null)) ? R.track : null;
+    f.pw.textContent = pw == null ? '–' : Math.round(pw);
+    el.dataset.s = tr ? tr.state : '';
+    let t;
+    if (R.wk && st === 'idle') t = 'Pronto: avvia dalla schermata grande';
+    else if (R.rampFtp != null) t = `FTP stimata ${R.rampFtp} W`;
+    else if (erg) t = `Obiettivo ${Math.round(R.rescue ? Math.max(50, tg * 0.5) : tg)} W`;
+    else if (R.wk && tg != null) t = `Obiettivo ${Math.round(tg)} W`;
+    else t = `Pendenza ${fmt(simGrade(), 1)}%`;
+    f.tgt.textContent = t;
+    f.trk.hidden = !tr;
+    if (tr) { f.trk.dataset.s = tr.state; f.trk.textContent = trackLabel(tr); }
+    if (step) {
+      const next = R.wk.steps[loc.i + 1];
+      f.left.textContent = fmtDur(loc.left);
+      f.left.classList.toggle('soon', loc.left <= 5 && st === 'running');
+      f.step.textContent = step.label + (next ? ` · poi ${next.free ? 'libero' : Math.round(Core.stepTarget(next, 0, ftp) * R.intensity / 100) + ' W'}` : ' · ultimo blocco');
+      f.bar.style.width = `${clamp(loc.tIn / step.d, 0, 1) * 100}%`;
+      f.bar.style.background = step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp);
+    } else {
+      f.left.textContent = fmtDur(R.sec); f.left.classList.remove('soon');
+      f.step.textContent = R.wk ? 'Completato: pedalata libera' : 'Pedalata libera';
+      f.bar.style.width = '0';
+    }
+    const cn = cadNow(), hr = liveHr();
+    f.cad.textContent = cn.v != null ? Math.round(cn.v) : '–';
+    f.hr.textContent = hr ? Math.round(hr) : '–';
+    const warn = R.banner && R.banner.kind === 'warn' && st !== 'idle';
+    f.msg.hidden = !warn; if (warn) f.msg.textContent = R.banner.text;
+    f.pause.hidden = st === 'idle';
+    f.pause.textContent = st === 'paused' ? 'Riprendi' : 'Pausa';
+    f.pause.classList.toggle('primary', st === 'paused');
+  }
+  return { setup, open, close, update, supported, isOpen: () => on };
+})();
+
+/* Orologio dell'app: un piccolo worker dà il ritmo, perché i browser rallentano i timer delle
+   pagine nascoste (per esempio dietro a un film a schermo intero). Se il worker non parte, timer normale. */
+function startTicker(fn, ms) {
+  let fallback = null, got = false;
+  const plain = () => { if (!fallback) fallback = setInterval(fn, ms); };
+  if (window.rulloDesktop) return plain();   // app per computer: timer mai rallentati (backgroundThrottling spento)
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(()=>postMessage(0),${ms})`], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = () => { got = true; if (!fallback) fn(); };
+    w.onerror = () => { w.terminate(); plain(); };
+    setTimeout(() => { if (!got) { w.terminate(); plain(); } }, 2500);
+  } catch (e) { plain(); }
 }
 
 function pickWorkoutSheet() {
@@ -3173,7 +3306,8 @@ function init() {
   maybeWelcome();
   Strava.handleRedirect().then(() => { Strava.render(); Strava.sync({ quiet: true }); });
   window.addEventListener('online', () => Strava.sync({ quiet: true }));
-  setInterval(tick, 250);
+  Mini.setup();
+  startTicker(tick, 250);
   window.addEventListener('resize', () => renderRide(true));
   window.addEventListener('beforeunload', e => { if (R.state !== 'idle') { autosave(); e.preventDefault(); e.returnValue = ''; } });
 }

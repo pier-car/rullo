@@ -197,6 +197,21 @@ const mainPage = async app => {
   assert.deepStrictEqual(await active(), []);
   step('keepAwake → powerSaveBlocker (schermo acceso) avviato una volta e rilasciato a fine allenamento');
 
+  // 6b. Finestra mini: piccola, in primo piano, poi torna com'era
+  const winInfo = () => first.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { b: w.getBounds(), top: w.isAlwaysOnTop(), min: w.getMinimumSize() }; });
+  const before = await winInfo();
+  assert.strictEqual(await page.evaluate(() => !document.getElementById('bMini').hidden), true, 'pulsante Mini nascosto');
+  await page.evaluate(() => { document.getElementById('sheets').innerHTML = ''; document.querySelectorAll('.overlay,.report-ov').forEach(e => e.remove()); showView('ride'); });
+  await page.click('#bMini'); await sleep(800);
+  const small = await winInfo();
+  assert(small.top && small.b.width <= 360 && small.b.height <= 250, JSON.stringify(small));
+  assert.strictEqual(await page.evaluate(() => [...document.body.children].filter(e => getComputedStyle(e).display !== 'none').map(e => e.id).join()), 'mini');
+  await page.click('[data-m=close]'); await sleep(800);
+  const after = await winInfo();
+  assert(!after.top && after.b.width === before.b.width && after.b.height === before.b.height && after.min[0] === before.min[0], JSON.stringify({ before, after }));
+  assert(await page.isVisible('#pw'));
+  step('finestra mini: si rimpicciolisce in primo piano e torna alla dimensione di prima', `${small.b.width}x${small.b.height} → ${after.b.width}x${after.b.height}`);
+
   // 7. Link esterni e navigazione
   await first.evaluate(({ shell }) => { global.__ext = []; shell.openExternal = async u => { global.__ext.push(u); }; });
   await page.evaluate(() => { window.open('https://example.com/a'); });
