@@ -372,6 +372,10 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 body.mini-on>*:not(#mini){display:none!important}
 body.mini-on::before{display:none}
 body.mini-doc{margin:0;overflow:hidden}
+/* ---------- Guida Strava ---------- */
+.st-guide>li.done>b{color:var(--ok)}
+.st-guide>li.done::marker{color:var(--ok)}
+.st-err{color:var(--danger);font-weight:500;margin:6px 0}
 </style>
 </head>
 <body>
@@ -487,7 +491,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <li>Su iPhone disattiva il blocco automatico dello schermo (Impostazioni › Schermo e luminosità).</li>
     </ol>
   </div>
-  <div class="section" hidden><h3>Coach · CoachPeaking</h3><div id="pStrava"></div></div>
+  <div class="section" id="pStravaBox"><h3>Coach · invio automatico a CoachPeaking</h3><div id="pStrava"></div></div>
   <div class="section"><h3>Diagnostica</h3>
     <div id="pSupport"></div>
     <p class="muted">Se il rullo non si collega o si comporta in modo strano, il registro dice cosa è successo.</p>

@@ -93,7 +93,8 @@ async def main():
         # --- 1) senza configurazione la sezione non si vede
         ctx, pg, errs = await fresh(b)
         await boot(pg, 'http://localhost:8765/index.html'); await pg.evaluate("showView('profile')")
-        ok('senza config: sezione Strava nascosta', await pg.evaluate("document.querySelector('#pStrava').closest('.section').hidden") is True)
+        # dalla 2.12 la sezione è sempre visibile: senza configurazione mostra la guida dal passo 1
+        ok('senza config: sezione Strava con la guida al passo 1', await pg.evaluate("!document.querySelector('#pStrava').closest('.section').hidden") and await pg.is_visible('#stUrl') and await pg.locator('#stConnect').count() == 0)
         ver = re.search(r"APP_VERSION = '([^']+)'", src).group(1); ok('versione ' + ver, 'Versione ' + ver in await pg.inner_text('#ver'))
         await ctx.close()
 
