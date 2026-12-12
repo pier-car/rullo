@@ -48,7 +48,8 @@ async def main():
 
         # ---- la finestra: tre passaggi, indirizzi, testi
         await open_sess(pg, s1); await pg.click('#shCoach'); await pg.wait_for_selector('#cbSave')
-        steps = await pg.locator('.sheet-wrap:last-child ol.steps > li').all_inner_texts()
+        # dalla 2.12 sopra c'è anche la strada Strava (ol.st-strava): qui si controlla la lista COROS
+        steps = await pg.locator('.sheet-wrap:last-child ol.steps:not(.st-strava) > li').all_inner_texts()
         ok('finestra: tre passaggi numerati', len(steps) == 3 and steps[0].startswith('Salva il file') and steps[1].startswith('Caricalo su COROS') and steps[2].startswith('Controlla su CoachPeaking'), [x[:25] for x in steps])
         for sel, url in [('#cbCoros', 'https://t.coros.com/'), ('#cbCp', 'https://www.coachpeaking.com/')]:
             at = await pg.eval_on_selector(sel, "a => [a.href, a.target, a.rel]")

@@ -372,6 +372,10 @@ body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
 body.mini-on>*:not(#mini){display:none!important}
 body.mini-on::before{display:none}
 body.mini-doc{margin:0;overflow:hidden}
+/* ---------- Guida Strava ---------- */
+.st-guide>li.done>b{color:var(--ok)}
+.st-guide>li.done::marker{color:var(--ok)}
+.st-err{color:var(--danger);font-weight:500;margin:6px 0}
 </style>
 </head>
 <body>
@@ -487,7 +491,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <li>Su iPhone disattiva il blocco automatico dello schermo (Impostazioni › Schermo e luminosità).</li>
     </ol>
   </div>
-  <div class="section" hidden><h3>Coach · CoachPeaking</h3><div id="pStrava"></div></div>
+  <div class="section" id="pStravaBox"><h3>Coach · invio automatico a CoachPeaking</h3><div id="pStrava"></div></div>
   <div class="section"><h3>Diagnostica</h3>
     <div id="pSupport"></div>
     <p class="muted">Se il rullo non si collega o si comporta in modo strano, il registro dice cosa è successo.</p>
@@ -1120,9 +1124,9 @@ const STRAVA = { workerUrl: '', clientId: '' };
 /* ============ INDIRIZZI PER "MANDA AL COACH" ============
    corosHub: accesso al Training Hub di COROS (di lì si importa il file .fit)
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
-const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/' };
+const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.11';
+const APP_VERSION = '2.12';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -2770,11 +2774,22 @@ async function markSent(sess, via) {
 const isPhone = () => navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
 function coachSheet(sess, sum) {
   const mailOf = () => (S.profile.coachEmail || '').trim();
+  const VIA = { coros: 'Segnato da te come caricato su COROS', strava: 'Segnato da te come caricato su Strava', 'strava-auto': 'Inviato in automatico a Strava' };
   const mark = () => sess.coachSent
-    ? `<p class="g-ok">Segnato da te come ${sess.coachSent.via === 'coros' ? 'caricato su COROS' : 'inviato'} il ${new Date(sess.coachSent.at).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. <button class="btn subtle" id="cbUndo">Togli il segno</button></p>` : '';
+    ? `<p class="g-ok">${VIA[sess.coachSent.via] || 'Segnato da te come inviato'} il ${new Date(sess.coachSent.at).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. <button class="btn subtle" id="cbUndo">Togli il segno</button></p>` : '';
   sheet(`<h2>Manda al coach</h2>
-    <p class="muted">L’app non può mandare nulla da sola e non può sapere se il file è arrivato: ti accompagna nei passaggi. Il segno «caricato» o «inviato» lo metti tu.</p>
-    <h3>Tramite COROS <span class="tag">consigliata</span></h3>
+    <h3>Tramite Strava <span class="tag">consigliata</span></h3>
+    ${Strava.ready() ? `<p class="muted">L’invio automatico è attivo: da Strava l’allenamento arriva a CoachPeaking da solo.</p><div id="cbAutoBox"></div>` : `
+    <p class="muted">CoachPeaking prende le attività da Strava. Qui la strada a mano; con l’invio automatico non dovrai più farla.</p>
+    <ol class="steps st-strava">
+      <li><b>Salva il file.</b><div class="row"><button class="btn primary" id="cbSaveS">Salva il file</button></div></li>
+      <li><b>Caricalo su Strava.</b><div class="row"><a class="btn" id="cbStrava" href="${esc(COACH_LINKS.stravaUpload)}" target="_blank" rel="noopener">Apri il caricamento di Strava</a></div>
+        <p class="muted">Scegli «File», poi il file appena salvato, e premi Salva. Dal telefono, se Strava chiede di aprire l’app, usa nel menu del browser «Sito desktop».</p></li>
+      <li><b>Controlla su CoachPeaking</b> dopo qualche minuto.</li>
+    </ol>
+    <div class="row"><button class="btn" id="cbMarkStrava">Segna come caricato</button><button class="btn" id="cbAuto">Attiva l’invio automatico</button></div>`}
+    <p class="muted">Per i file caricati a mano l’app non può sapere se il file è arrivato: il segno «caricato» o «inviato» lo metti tu.</p>
+    <h3>Tramite COROS</h3>
     <ol class="steps">
       <li><b>Salva il file.</b><div class="row"><button class="btn primary" id="cbSave">Salva il file</button></div></li>
       <li><b>Caricalo su COROS.</b><div class="row"><a class="btn" id="cbCoros" href="${esc(COACH_LINKS.corosHub)}" target="_blank" rel="noopener">Apri COROS Training Hub</a></div>
@@ -2795,6 +2810,11 @@ function coachSheet(sess, sum) {
       const state = () => { el.querySelector('#cbState').innerHTML = mark(); const u = el.querySelector('#cbUndo'); if (u) u.onclick = async () => { await markSent(sess, null); state(); }; };
       state();
       el.querySelector('#cbSave').onclick = () => saveFit(sess, sum);
+      const q = s => el.querySelector(s);
+      if (q('#cbAutoBox')) Strava.mountSession(q('#cbAutoBox'), sess.id, { inline: true });
+      if (q('#cbSaveS')) q('#cbSaveS').onclick = () => saveFit(sess, sum);
+      if (q('#cbMarkStrava')) q('#cbMarkStrava').onclick = async () => { await markSent(sess, 'strava'); state(); toast('Segnato come caricato'); };
+      if (q('#cbAuto')) q('#cbAuto').onclick = Strava.openGuide;
       const subject = `Allenamento ${sess.name} del ${fmtDate(sess.start)}`;
       const send = async () => {
         const text = coachText(sess, sum), file = new File([Core.buildFit(sess, sum)], `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`, { type: 'application/octet-stream' });
@@ -2887,8 +2907,13 @@ async function openSession(id, justSaved) {
 
 /* ---------- Strava → CoachPeaking ---------- */
 const Strava = (() => {
-  const enabled = () => !!(STRAVA.workerUrl && STRAVA.clientId);
-  const base = () => STRAVA.workerUrl.replace(/\/+$/, '');
+  // il servizio può essere scritto nel codice (STRAVA) oppure inserito una volta dal Profilo (passo 1 della guida)
+  const cfg = () => (STRAVA.workerUrl && STRAVA.clientId) ? STRAVA : (store.get('strava.cfg', null) || {});
+  const enabled = () => { const c = cfg(); return !!(c.workerUrl && c.clientId); };
+  const base = () => cfg().workerUrl.replace(/\/+$/, '');
+  // il ritorno da Strava arriva all'indirizzo web dell'app: si collega dal browser (Chrome, Edge, Bluefy), non dalle app installate
+  const webOk = () => !window.rulloDesktop && !window.rulloAndroid;
+  const ready = () => { const a = acct(); return enabled() && !!a && !a.bad; };
   const acct = () => store.get('strava', null);
   const done = () => store.get('strava.done', {});
   const queue = () => store.get('strava.q', []);
@@ -2900,9 +2925,40 @@ const Strava = (() => {
     if (!enabled()) return toast('Il collegamento a Strava non è configurato');
     const nonce = uid('n'); store.set('strava.nonce', nonce);
     const u = new URL('https://www.strava.com/oauth/authorize');
-    u.search = new URLSearchParams({ client_id: STRAVA.clientId, redirect_uri: redirect(), response_type: 'code', approval_prompt: 'auto', scope: 'activity:write', state: nonce }).toString();
+    u.search = new URLSearchParams({ client_id: cfg().clientId, redirect_uri: redirect(), response_type: 'code', approval_prompt: 'auto', scope: 'activity:write', state: nonce }).toString();
     logEvent('strava', 'avvio collegamento');
     location.href = u.toString();
+  }
+  // passo 1: verifica l'indirizzo del servizio e ne legge l'ID dell'app Strava
+  async function setService(raw) {
+    let v = String(raw || '').trim().replace(/\/+$/, '');
+    if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^https:\/\//i.test(v)) throw new Error('L’indirizzo deve iniziare con https://');
+    if (v && !/^https:\/\//i.test(v)) v = 'https://' + v;
+    let url; try { url = new URL(v); } catch (e) { throw new Error('Indirizzo non valido: dovrebbe essere tipo https://rullo-strava.nome.workers.dev'); }
+    if (url.protocol !== 'https:') throw new Error('L’indirizzo deve iniziare con https://');
+    let d;
+    try {
+      const r = await fetch(url.origin + '/config', { method: 'GET' });
+      d = await r.json().catch(() => ({}));
+      if (r.status === 403) throw new Error('Il servizio risponde ma non accetta questa app: su Cloudflare ALLOWED_ORIGIN deve essere ' + location.origin);
+      if (!r.ok) throw new Error('Il servizio risponde con un errore (' + r.status + '): ricopia su Cloudflare l’ultima versione di strava-worker.js');
+    } catch (e) {
+      if (e instanceof TypeError) throw new Error('Il servizio non risponde. Controlla l’indirizzo e che su Cloudflare ALLOWED_ORIGIN sia ' + location.origin);
+      throw e;
+    }
+    if (!/^\d+$/.test(String(d.clientId || ''))) throw new Error('Il servizio non ha l’ID dell’app Strava: su Cloudflare controlla STRAVA_CLIENT_ID');
+    store.set('strava.cfg', { workerUrl: url.origin, clientId: String(d.clientId) });
+    logEvent('strava', 'servizio impostato: ' + url.host);
+  }
+  function resetService() {
+    store.del('strava.cfg'); store.del('strava'); store.del('strava.q'); last = null;
+    logEvent('strava', 'servizio tolto'); render();
+  }
+  function openGuide() {
+    document.querySelectorAll('.sheet-wrap').forEach(e => e.remove());
+    showView('profile');
+    const el = $('pStrava');
+    if (el) requestAnimationFrame(() => el.closest('.section').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
   async function post(path, body) {
     const r = await fetch(base() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -2928,6 +2984,7 @@ const Strava = (() => {
       const dn = done(), recent = store.get('sessions', []).filter(s => Date.now() - s.start < 3 * 86400000 && !dn[s.id]).map(s => s.id);
       if (recent.length) { store.set('strava.q', [...new Set([...queue(), ...recent])]); toast(`Strava collegato. Invio ${recent.length === 1 ? 'l’allenamento recente' : 'gli allenamenti recenti'}…`); }
       else toast('Strava collegato');
+      openGuide();
     } catch (e) { logEvent('strava', 'collegamento fallito: ' + e.message); toast('Collegamento a Strava non riuscito: ' + e.message); }
   }
   async function token() {
@@ -2985,6 +3042,7 @@ const Strava = (() => {
           store.set('strava.q', queue().filter(x => x !== id));
           if (res === 'gone' || res === 'short') { logEvent('strava', `saltato ${id}: ${res === 'short' ? 'troppo breve' : 'non trovato'}`); continue; }
           const dn = done(); dn[id] = { u: res.u, a: res.a, t: Date.now(), dup: !!res.dup }; store.set('strava.done', dn);
+          try { const ss = await db.get('s.' + id); if (ss && !ss.coachSent) await markSent(ss, 'strava-auto'); } catch (e) { }
           last = { ok: true, t: Date.now() };
           logEvent('strava', `inviato ${id}${res.dup ? ' (già presente)' : ''}${res.a ? ', attività ' + res.a : ', in elaborazione'}`);
           toast(res.dup ? 'Già presente su Strava' : 'Allenamento inviato a Strava: arriverà a CoachPeaking tra pochi minuti');
@@ -3009,42 +3067,72 @@ const Strava = (() => {
   // --- schermate ---
   function renderProfileBox() {
     const el = $('pStrava'); if (!el) return;
-    const box = el.closest('.section'); if (box) box.hidden = !enabled();
-    if (!enabled()) return;
-    const a = acct(), q = queue().length;
-    if (!a || a.bad) {
-      el.innerHTML = `<p class="muted">${a && a.bad ? 'Strava non risponde più: ricollegalo per riprendere l’invio.' : 'Appena salvi un allenamento, l’app lo manda a Strava e da lì arriva a CoachPeaking, così il coach lo vede senza che tu faccia altro.'}</p>
-        <div class="row"><button class="btn primary" id="stConnect">${a && a.bad ? 'Ricollega Strava' : 'Collega Strava'}</button></div>
-        <p class="muted">Serve anche che Strava sia collegato su CoachPeaking (Calendario › menu › Account › Connessioni).</p>`;
-    } else {
-      el.innerHTML = `<div class="pz"><span>Strava</span><em>collegato${a.name ? ' · ' + esc(a.name) : ''}</em></div>
+    const box = el.closest('.section'); if (box) box.hidden = false;
+    const a = acct(), q = queue().length, svc = enabled(), linked = !!a && !a.bad, cp = !!store.get('strava.cp', false);
+    const fixed = !!(STRAVA.workerUrl && STRAVA.clientId);
+    const li = (ok, body) => `<li class="${ok ? 'done' : ''}">${body}</li>`;
+    let h = `<p class="muted">Una volta configurato, ogni allenamento che salvi parte da solo verso Strava e da lì arriva a CoachPeaking: il coach lo vede senza che tu faccia altro.</p><ol class="steps st-guide">`;
+    // 1. servizio
+    if (svc) h += li(true, `<b>Servizio di collegamento ✓</b><p class="muted">${esc(new URL(cfg().workerUrl).host)}</p>${fixed || linked ? '' : '<div class="row"><button class="btn subtle" id="stReset">Cambia indirizzo</button></div>'}`);
+    else h += li(false, `<b>Servizio di collegamento</b><p class="muted">Si prepara una volta sola, al computer (circa 15 minuti, guida «STRAVA_SETUP.md»). Alla fine c’è un indirizzo tipo <i>https://rullo-strava.nome.workers.dev</i>: incollalo qui.</p>
+      <label class="fld wide"><span>Indirizzo del servizio</span><input id="stUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://rullo-strava.nome.workers.dev"></label>
+      <div class="row"><button class="btn primary" id="stSet">Verifica e salva</button></div><p class="st-err" id="stErr" hidden></p>`);
+    // 2. Strava
+    if (linked) h += li(true, `<b>Strava collegato ✓</b><p class="muted">${a.name ? esc(a.name) : 'Account collegato'}</p>`);
+    else if (!svc) h += li(false, `<b>Collega il tuo Strava</b><p class="muted">Dopo il passo 1.</p>`);
+    else if (!webOk()) h += li(false, `<b>Collega il tuo Strava</b><p class="muted">Si fa dall’app nel browser (Chrome, Edge o Bluefy su iPhone), all’indirizzo pier-car.github.io/rullo: questa versione installata non può ricevere la risposta di Strava.</p>`);
+    else h += li(false, `<b>${a && a.bad ? 'Ricollega il tuo Strava' : 'Collega il tuo Strava'}</b><p class="muted">${a && a.bad ? 'Strava non risponde più all’app: ricollegalo per riprendere l’invio.' : 'Si apre Strava: accedi, lascia spuntato «Carica le tue attività» e premi Autorizza. Poi torni qui da sola.'}</p>
+      <div class="row"><button class="btn primary" id="stConnect">${a && a.bad ? 'Ricollega Strava' : 'Collega Strava'}</button></div>`);
+    // 3. CoachPeaking
+    h += li(cp, `<b>Strava collegato a CoachPeaking${cp ? ' ✓' : ''}</b>${cp ? '' : `<p class="muted">Su CoachPeaking: Calendario › menu in alto a destra › Account › Connessioni › Strava. Va fatto una volta sola.</p>
+      <div class="row"><a class="btn" id="stCpLink" href="${esc(COACH_LINKS.coachPeaking)}" target="_blank" rel="noopener">Apri CoachPeaking</a></div>`}
+      <label class="switch"><input id="stCp" type="checkbox" ${cp ? 'checked' : ''}> Fatto</label>`);
+    h += '</ol>';
+    // stato dell'invio
+    if (linked) {
+      h += `${cp ? '<p class="g-ok">Tutto pronto: ogni allenamento salvato parte da solo. Se manca la rete resta in coda e parte appena torna.</p>' : ''}
         <label class="switch"><input id="stAuto" type="checkbox" ${a.auto ? 'checked' : ''}> Invia in automatico a fine allenamento</label>
         ${q ? `<p class="muted">In coda: ${q} ${q === 1 ? 'allenamento' : 'allenamenti'}${last && !last.ok ? ' · ' + esc(last.msg) : ''}</p><div class="row"><button class="btn" id="stNow" ${busy ? 'disabled' : ''}>${busy ? 'Invio in corso…' : 'Invia ora'}</button></div>` : `<p class="muted">${last && last.ok ? 'Ultimo invio riuscito.' : 'Niente in coda.'}</p>`}
-        <div class="row"><button class="btn subtle" id="stOff">Scollega</button></div>`;
+        <div class="row"><button class="btn subtle" id="stOff">Scollega Strava</button></div>`;
     }
+    el.innerHTML = h;
     const on = (id, fn) => { const b = el.querySelector('#' + id); if (b) b.onclick = fn; };
-    on('stConnect', connect); on('stNow', () => sync()); on('stOff', () => { if (confirm('Scollegare Strava? Gli allenamenti non verranno più inviati.')) disconnect(); });
+    on('stConnect', connect); on('stNow', () => sync());
+    on('stOff', () => { if (confirm('Scollegare Strava? Gli allenamenti non verranno più inviati.')) disconnect(); });
+    on('stReset', () => { if (confirm('Togliere l’indirizzo del servizio?')) resetService(); });
+    on('stSet', async () => {
+      const b = el.querySelector('#stSet'), err = el.querySelector('#stErr');
+      b.disabled = true; b.textContent = 'Verifico…'; err.hidden = true;
+      try { await setService(el.querySelector('#stUrl').value); toast('Servizio pronto. Ora collega Strava.'); render(); }
+      catch (e) { err.textContent = e.message; err.hidden = false; b.disabled = false; b.textContent = 'Verifica e salva'; }
+    });
     const au = el.querySelector('#stAuto'); if (au) au.onchange = () => setAuto(au.checked);
+    const c = el.querySelector('#stCp'); if (c) c.onchange = () => { store.set('strava.cp', c.checked); render(); };
   }
-  function mountSession(el, id) {
-    mounted = { el, id };
-    const a = acct();
-    if (!enabled() || !el) { if (el) el.innerHTML = ''; return; }
-    const d = done()[id], inQ = queue().includes(id);
+  function mountSession(el, id, opts = {}) {
+    if (!el) return;
+    if (!opts.inline) mounted = { el, id };
+    const a = acct(), title = opts.inline ? '' : '<h3>Coach (Strava → CoachPeaking)</h3>';
     let html;
-    if (!a || a.bad) html = `<p class="muted">Per mandare gli allenamenti al coach collega Strava dal Profilo.</p>`;
-    else if (d) html = `<p><b>Su Strava ✓</b> <span class="muted">inviato ${new Date(d.t).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Arriva a CoachPeaking in pochi minuti.</span></p>`;
-    else if (inQ) html = `<p><b>${busy ? 'Invio a Strava…' : 'In coda per Strava'}</b>${last && !last.ok ? ` <span class="muted">${esc(last.msg)}</span>` : ''}</p><div class="row"><button class="btn" id="stSend" ${busy ? 'disabled' : ''}>Invia ora</button></div>`;
-    else html = `<div class="row"><button class="btn" id="stSend">Invia a Strava</button></div>`;
-    el.innerHTML = `<h3>Coach (Strava → CoachPeaking)</h3>${html}`;
+    if (!ready()) {
+      html = `<p class="muted">${a && a.bad ? 'Strava non risponde più: ricollegalo dal Profilo.' : 'Vuoi che gli allenamenti arrivino da soli a CoachPeaking? Si attiva una volta sola dal Profilo, poi è automatico.'}</p>
+        <div class="row"><button class="btn" id="stGuide">${a && a.bad ? 'Ricollega Strava' : 'Attiva l’invio automatico'}</button></div>`;
+    } else {
+      const d = done()[id], inQ = queue().includes(id);
+      if (d) html = `<p><b>Su Strava ✓</b> <span class="muted">inviato ${new Date(d.t).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Arriva a CoachPeaking in pochi minuti.</span></p>`;
+      else if (inQ) html = `<p><b>${busy ? 'Invio a Strava…' : 'In coda per Strava'}</b>${last && !last.ok ? ` <span class="muted">${esc(last.msg)}</span>` : ''}</p><div class="row"><button class="btn" id="stSend" ${busy ? 'disabled' : ''}>Invia ora</button></div>`;
+      else html = `<div class="row"><button class="btn" id="stSend">Invia a Strava</button></div>`;
+    }
+    el.innerHTML = title + html;
+    const g = el.querySelector('#stGuide'); if (g) g.onclick = openGuide;
     const b = el.querySelector('#stSend');
-    if (b) b.onclick = () => { enqueue(id) || (() => { const q = queue(); if (!q.includes(id)) { q.push(id); store.set('strava.q', q); } })(); sync(); mountSession(el, id); };
+    if (b) b.onclick = () => { enqueue(id) || (() => { const q = queue(); if (!q.includes(id)) { q.push(id); store.set('strava.q', q); } })(); sync(); mountSession(el, id, opts); };
   }
   function render() {
     renderProfileBox();
     if (mounted && mounted.el.isConnected) mountSession(mounted.el, mounted.id);
   }
-  return { enabled, connect, handleRedirect, enqueue, sync, render, mountSession, acct, queue };
+  return { enabled, ready, connect, handleRedirect, enqueue, sync, render, mountSession, acct, queue, setService, openGuide };
 })();
 
 /* ---------- UI: Profilo ---------- */

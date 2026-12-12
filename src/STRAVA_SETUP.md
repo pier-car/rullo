@@ -27,32 +27,32 @@ Serve una configurazione una tantum, in tre parti. Strava dà a ogni nuova app u
    - `ALLOWED_ORIGIN` (tipo Text): `https://pier-car.github.io`
 5. Deploy di nuovo. In alto trovi l'indirizzo del servizio, tipo `https://rullo-strava.tuonome.workers.dev`.
 
-## 3. Colleghi l'app al servizio
+## 3. Lei segue la guida nell'app (2 minuti)
 
-Su GitHub, nel file `index.html` cerca questa riga (è vicino all'inizio dello script dell'app):
+Nell'app: **Profilo › Coach · invio automatico a CoachPeaking**. Ci sono tre passi, e ognuno si spunta da solo quando è fatto:
 
-```
-const STRAVA = { workerUrl: '', clientId: '' };
-```
+1. **Servizio di collegamento:** incolla l'indirizzo del servizio (quello del punto 2.5) e premi «Verifica e salva». L'app controlla che il servizio risponda e legge da lì l'ID dell'app Strava. Non serve modificare il codice. Se qualcosa non va, l'app dice cosa controllare, per esempio `ALLOWED_ORIGIN`.
+2. **Collega il tuo Strava:** si apre Strava. Lei accede, lascia spuntato «Carica le tue attività» e preme Autorizza. Poi torna da sola sulla guida.
+3. **Strava collegato a CoachPeaking:** su CoachPeaking va in Calendario › menu in alto a destra › Account › Connessioni › Strava. Poi spunta «Fatto».
 
-e riempila:
+Quando compare «Tutto pronto», ogni allenamento salvato parte da solo. Gli allenamenti degli ultimi 3 giorni non ancora inviati partono subito.
 
-```
-const STRAVA = { workerUrl: 'https://rullo-strava.tuonome.workers.dev', clientId: '123456' };
-```
+Il collegamento si fa dall'app nel browser (Chrome, Edge, o Bluefy su iPhone), all'indirizzo https://pier-car.github.io/rullo/. Ogni telefono o computer su cui si allena va collegato una volta, perché le impostazioni restano su quel dispositivo.
 
-Salva (commit). Dopo un minuto il sito si aggiorna.
+In alternativa si può scrivere il servizio direttamente nel codice, così vale per tutti senza il passo 1. In `src/app.js` va riempita la riga `const STRAVA = { workerUrl: '', clientId: '' };`.
 
-## 4. Lei collega gli account
+## Se il servizio non è ancora pronto
 
-1. Nell'app: Profilo → "Collega Strava" → conferma. Lascia spuntata la scrittura delle attività.
-2. Su CoachPeaking: Calendario → menu in alto a destra → Account → Connessioni → collega Strava.
-3. Fatto: l'allenamento di oggi parte da solo, e da lì ogni allenamento salvato.
+Da «Manda al coach» c'è la strada a mano, guidata:
+1. Salva il file.
+2. Apri il caricamento di Strava e scegli il file.
+3. Controlla su CoachPeaking.
 
 ## Cose da sapere
 
-- Non attivare nell'app COROS l'invio a Strava, altrimenti le corse dell'orologio arrivano due volte a CoachPeaking.
+- Se nell'app COROS è attivo anche l'invio a Strava, le uscite registrate con l'orologio potrebbero arrivare due volte a CoachPeaking (da COROS e da Strava). Se succede, spegni l'invio COROS → Strava.
 - Gli allenamenti compaiono sul profilo Strava di lei con la visibilità che ha già impostato in Strava.
 - Se non c'è rete al momento del salvataggio, l'allenamento resta in coda e parte da solo appena torna la connessione. In Profilo vede cosa è in coda.
-- Il servizio su Cloudflare non salva nulla: serve solo a tenere nascosto il segreto dell'app Strava.
-- Per scollegare: Profilo → Scollega. Per revocare anche su Strava: Impostazioni → Le mie app.
+- Il servizio su Cloudflare non salva nulla: serve solo a tenere nascosto il segreto dell'app Strava. Risponde solo all'indirizzo scritto in `ALLOWED_ORIGIN`.
+- Per scollegare: Profilo › Scollega Strava. Per revocare anche su Strava: Impostazioni › Le mie app.
+- Strava permette un solo utente per ogni app creata. Un'amica che vuole l'invio automatico deve creare la sua app Strava e il suo servizio.

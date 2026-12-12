@@ -27,6 +27,11 @@ export default {
 
     const url = new URL(req.url);
     try {
+      // 0) verifica dall'app (Profilo › passo 1): risponde con l'ID dell'app Strava, che non è segreto
+      if (url.pathname === '/config' && req.method === 'GET') {
+        if (!env.STRAVA_CLIENT_ID || !env.STRAVA_CLIENT_SECRET) return json({ error: 'mancano STRAVA_CLIENT_ID o STRAVA_CLIENT_SECRET' }, 500);
+        return json({ clientId: String(env.STRAVA_CLIENT_ID).trim() });
+      }
       // 1) scambio del codice di autorizzazione con i token
       if (url.pathname === '/token' && req.method === 'POST') {
         const { code } = await req.json();
