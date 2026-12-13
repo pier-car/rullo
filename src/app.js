@@ -789,22 +789,24 @@ function skipStep() {
 /* ---------- Compleanno ---------- */
 // Si accende solo il 18 dicembre (o il 19, il giorno in cui il coach l'ha messo in calendario) e solo con
 // l'allenamento del coach: 50' in Z2, 4 salite da 4' in Z4 con recuperi e discese, 50' in Z2 (2 ore e 22).
-// Ogni salita è una candelina da spegnere.
+// Ogni salita vale un gelato (le piacciono tantissimo). È nata nel 1999.
 const BDAY = {
   cheers: ['Pedalata da festeggiata.', 'Oggi le gambe girano che è un regalo.', 'Compleanno in sella: niente male davvero.', 'Sei in controllo, festeggiata.', 'Che classe, anche oggi.'],
-  cheersEnd: ['Ultimi secondi: soffia forte!', 'Ancora poco, poi si festeggia.', 'Resisti, la torta è vicina.', 'Dai che la candelina si spegne!'],
+  born: 1999,
+  cheersEnd: ['Ultimi secondi: il gelato è lì!', 'Ancora poco, poi si festeggia.', 'Resisti, la coppetta ti aspetta.', 'Dai che il gelato è tuo!'],
   // battute nei due blocchi lunghi in Z2 (minuto del blocco → frase); mai durante le salite
   jokes: [
     'Comunicazione di servizio: il rullo ha chiesto un giorno di ferie per il tuo compleanno. Richiesta respinta.',
     'Ultim’ora: Pogačar ha chiesto il tuo numero. Vuole sapere come si fa a pedalare così il giorno del compleanno.',
     'Messaggio dal frigo: la torta è al sicuro. Per ora.',
-    'Statistica inutilissima: con le pedalate di oggi avresti già gonfiato quaranta palloncini.',
+    'Statistica inutilissima: con le pedalate di oggi avresti già gonfiato ventisette palloncini, uno per ogni anno.',
     'Il rullo è commosso, ma non lo dà a vedere: è un tipo riservato.',
-    'Secondo uno studio di zero scienziati, le candeline spente pedalando valgono doppio.'
+    'Secondo uno studio di zero scienziati, i gelati conquistati pedalando non hanno calorie. Nessuna. Fidati.'
   ],
   jokeAt: [[10, 25, 40], [6, 20, 38]]
 };
-const NUM_IT = ['nessuna', 'una', 'due', 'tre', 'quattro', 'cinque'];
+const NUM_M = ['nessuno', 'uno', 'due', 'tre', 'quattro', 'cinque'];
+const bdayAge = () => { const a = new Date().getFullYear() - BDAY.born; return a > 0 && a < 120 ? a : 0; };
 function bdayDay(d = new Date()) { return d.getMonth() === 11 && (d.getDate() === 18 || d.getDate() === 19) ? d.getDate() : 0; }
 function bdayClimbs(wk) {
   if (!wk || !wk.steps || wk.rampTest) return null;
@@ -840,8 +842,8 @@ function bdayWelcome() {
   confetti();
   sheet(`<div class="bday-card"><div class="bday-cake" aria-hidden="true">🎂</div>
     <h2>${day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${esc(bdayName())}!</h2>
-    <p>${day === 18 ? 'Oggi il rullo è tutto per te.' : 'Il compleanno era ieri, ma i festeggiamenti continuano in sella.'} Due ore e ventidue di pedalata con <b>quattro salite</b>: ogni salita è una candelina da spegnere.</p>
-    <p class="bday-candles" aria-label="Quattro candeline">🕯️🕯️🕯️🕯️</p>
+    <p>${day === 18 ? `Oggi ${bdayAge() ? `compi <b>${bdayAge()} anni</b> e ` : ''}il rullo è tutto per te.` : `${bdayAge() ? `Ieri hai compiuto <b>${bdayAge()} anni</b>, ma` : 'Il compleanno era ieri, ma'} i festeggiamenti continuano in sella.`} Due ore e ventidue di pedalata con <b>quattro salite</b>: ogni salita vale un gelato.</p>
+    <p class="bday-candles" aria-label="Quattro gelati">🍦🍦🍦🍦</p>
     <div class="row"><button class="btn primary" id="bdGo">Si parte!</button></div></div>`,
     { onMount: (el, close) => { el.querySelector('#bdGo').onclick = close; } });
 }
@@ -852,9 +854,9 @@ function bdayStart() {
   if (!R.bday) return;
   logEvent('compleanno', 'allenamento di compleanno avviato');
   confetti(60);
-  R.banner = { text: `🎂 ${day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Quattro candeline da spegnere: una per ogni salita.`, kind: 'ok', bday: R.sec + 40 };
+  R.banner = { text: `🎂 ${day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Quattro gelati da conquistare: uno per ogni salita.`, kind: 'ok', bday: R.sec + 40 };
 }
-// al cambio di blocco: candelina spenta, salita, discesa. Restituisce l'inizio della frase da dire.
+// al cambio di blocco: gelato conquistato, salita, discesa. Restituisce l'inizio della frase da dire.
 function bdayOnStep(loc) {
   const B = R.bday; if (!B) return '';
   const steps = R.wk.steps, cur = steps[loc.i];
@@ -863,11 +865,11 @@ function bdayOnStep(loc) {
   if (B.climbs.includes(prevI) && !B.done.includes(prevI)) {
     B.done.push(prevI);
     const left = B.climbs.length - B.done.length;
-    if (left) { pre += `Candelina spenta! ${left === 1 ? 'Ne manca una.' : 'Ne mancano ' + NUM_IT[left] + '.'} `; toast(`✨ Candelina spenta! ${left === 1 ? 'Ne manca una' : 'Ne mancano ' + NUM_IT[left]}`); }
-    else { pre += 'Tutte le candeline spente! Esprimi un desiderio. '; toast('✨ Tutte le candeline spente! Esprimi un desiderio'); confetti(); }
+    if (left) { pre += `Gelato conquistato! ${left === 1 ? 'Ne manca uno.' : 'Ne mancano ' + NUM_M[left] + '.'} `; toast(`🍦 Gelato conquistato! ${left === 1 ? 'Ne manca uno' : 'Ne mancano ' + NUM_M[left]}`); }
+    else { pre += 'Quattro gelati conquistati! Stasera si va in gelateria. '; toast('🍦 Quattro gelati conquistati! Stasera si va in gelateria'); confetti(); }
   }
   const k = B.climbs.indexOf(loc.i);
-  if (k >= 0) pre += k === B.climbs.length - 1 ? 'Ultima candelina: salita! ' : `Candelina ${NUM_IT[k + 1] === 'una' ? 'numero uno' : 'numero ' + NUM_IT[k + 1]}: salita! `;
+  if (k >= 0) pre += k === B.climbs.length - 1 ? 'Ultimo gelato: salita! ' : `Gelato numero ${NUM_M[k + 1]}: salita! `;
   else if (!cur.free && cur.d >= 360 && cur.d <= 480 && Math.max(cur.a, cur.b) < (cur.abs ? S.profile.ftp * 0.56 : 0.56)) pre += 'Discesa: goditi il panorama, oggi è la tua festa. ';
   return pre;
 }
@@ -896,7 +898,7 @@ function bdayCandles() {
   const el = $('bday'); if (!el) return;
   const B = R.state !== 'idle' ? R.bday : null;
   el.hidden = !B;
-  if (B) el.innerHTML = `<span>🎂</span>${B.climbs.map(i => `<span class="${B.done.includes(i) ? 'out' : ''}" title="${B.done.includes(i) ? 'spenta' : 'da spegnere'}">${B.done.includes(i) ? '✨' : '🕯️'}</span>`).join('')}`;
+  if (B) el.innerHTML = `<span>🎂</span>${B.climbs.map(i => `<span class="${B.done.includes(i) ? 'out' : ''}" title="${B.done.includes(i) ? 'conquistato' : 'da conquistare'}">🍦</span>`).join('')}`;
 }
 
 const wOf = (st, t) => Math.round(Core.stepTarget(st, t, S.profile.ftp) * R.intensity / 100);
@@ -985,9 +987,9 @@ function onSecond() {
     if (!loc && !R.wkDone) {
       R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6);
       if (R.bday) {
-        say(`Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}. Due ore e ventidue e quattro candeline: regalo meritato.`, 'high');
+        say(`Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}. ${bdayAge() ? bdayAge() + ' anni e ' : ''}quattro gelati conquistati: regalo meritato.`, 'high');
         confetti(140);
-        R.banner = { text: `🎉 Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}: quattro candeline spente. Tocca Termina per salvare.`, kind: 'ok' };
+        R.banner = { text: `🎉 Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}: quattro gelati conquistati 🍦. Tocca Termina per salvare.`, kind: 'ok' };
       } else {
         say('Allenamento completato. Ottimo lavoro.', 'high');
         R.banner = { text: 'Allenamento completato. Puoi continuare a pedalare libera o toccare Termina per salvare.', kind: 'ok' };
@@ -1891,7 +1893,7 @@ async function openSession(id, justSaved) {
   const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   const hrMax = S.profile.hrMax, hrB = [0, 0.6, 0.7, 0.8, 0.9, 1];
   if (justSaved && sess.bday) setTimeout(() => confetti(120), 300);
-  sheet(`${justSaved && sess.bday ? `<div class="bday-card"><div class="bday-cake" aria-hidden="true">🎂</div><p class="dedica">${sess.bday === 18 ? 'Buon compleanno' : 'Auguri ancora'}${esc(bdayName())}!</p><p>Quattro candeline spente in sella. ${BDAY_MSG ? '' : 'Te lo sei meritato tutto.'}</p>${BDAY_MSG ? `<p class="dedica bday-msg">${esc(BDAY_MSG)}</p>` : ''}</div>` : ''}
+  sheet(`${justSaved && sess.bday ? `<div class="bday-card"><div class="bday-cake" aria-hidden="true">🎂</div><p class="dedica">${sess.bday === 18 ? 'Buon compleanno' : 'Auguri ancora'}${esc(bdayName())}!</p><p>Quattro gelati conquistati in sella 🍦🍦🍦🍦 ${BDAY_MSG ? '' : 'Te lo sei meritato tutto.'}</p>${BDAY_MSG ? `<p class="dedica bday-msg">${esc(BDAY_MSG)}</p>` : ''}</div>` : ''}
     ${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
     <h2>${sess.bday ? '🎂 ' : ''}${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
     ${justSaved ? `<div class="card"><b>Manda l’allenamento al coach</b><p>Ti guido passo passo: ci vuole un minuto.</p><div class="row"><button class="btn primary" id="shCoach2">Manda al coach</button></div></div>` : ''}
