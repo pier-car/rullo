@@ -24,9 +24,12 @@ const STRAVA = { workerUrl: '', clientId: '' };
 /* ============ INDIRIZZI PER "MANDA AL COACH" ============
    corosHub: accesso al Training Hub di COROS (di lì si importa il file .fit)
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
+/* Sorpresa di compleanno (18 dicembre, solo con l'allenamento del coach da 2 ore e 22 con 4 salite).
+   BDAY_MSG: dedica facoltativa che compare a fine allenamento, per esempio 'Tanti auguri! Ti voglio bene.' */
+const BDAY_MSG = '';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.12';
+const APP_VERSION = '2.13';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -745,6 +748,7 @@ function startRide() {
   R.gapWarned = false;
   if (R.wk && R.mode !== 'erg') { R.mode = 'erg'; R.sent = null; logEvent('modalità', 'passata a ERG all’avvio (allenamento caricato)'); toast('Modalità ERG attivata per seguire i watt dell’allenamento'); }
   logEvent('allenamento', `avvio: ${R.wk ? R.wk.name : 'libero'}, FTP ${S.profile.ftp}, ${R.mode}`);
+  bdayStart();
   keepAwake(true);
   beep(660, 0.15);
   if (!R.wk) say((S.profile.name ? S.profile.name + ', buona' : 'Buona') + ' pedalata.', 'high');
@@ -782,10 +786,102 @@ function skipStep() {
   renderRide(true);
 }
 
+/* ---------- Compleanno ---------- */
+// Si accende solo il 18 dicembre (o il 19, il giorno in cui il coach l'ha messo in calendario) e solo con
+// l'allenamento del coach: 50' in Z2, 4 salite da 4' in Z4 con recuperi e discese, 50' in Z2 (2 ore e 22).
+// Ogni salita è una candelina da spegnere.
+const BDAY = {
+  cheers: ['Pedalata da festeggiata.', 'Oggi le gambe girano che è un regalo.', 'Compleanno in sella: niente male davvero.', 'Sei in controllo, festeggiata.', 'Che classe, anche oggi.'],
+  cheersEnd: ['Ultimi secondi: soffia forte!', 'Ancora poco, poi si festeggia.', 'Resisti, la torta è vicina.', 'Dai che la candelina si spegne!']
+};
+const NUM_IT = ['nessuna', 'una', 'due', 'tre', 'quattro', 'cinque'];
+function bdayDay(d = new Date()) { return d.getMonth() === 11 && (d.getDate() === 18 || d.getDate() === 19) ? d.getDate() : 0; }
+function bdayClimbs(wk) {
+  if (!wk || !wk.steps || wk.rampTest) return null;
+  const f = st => st.free ? 0 : Math.max(st.a, st.b) / (st.abs ? (S.profile.ftp || 150) : 1);
+  const tot = Core.totalDur(wk.steps);
+  const climbs = wk.steps.map((st, i) => (st.d >= 200 && st.d <= 300 && f(st) >= 0.85 ? i : -1)).filter(i => i >= 0);
+  const longs = wk.steps.filter(st => st.d >= 2400 && f(st) >= 0.56 && f(st) < 0.85).length;
+  return Math.abs(tot - 8520) <= 180 && climbs.length === 4 && longs === 2 ? climbs : null;
+}
+const bdayName = () => S.profile.name ? ', ' + S.profile.name : '';
+// frase speciale: la voce (se accesa) e sempre un messaggio sullo schermo
+function bdayLine(text, spoken) { say(spoken || text, 'high'); toast(text); }
+function confetti(n = 90) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  const col = ['#E9B32A', '#E2464C', '#3B82F6', '#22A86B', '#9A5BE0', '#F07F2E', '#FF7EB6'];
+  for (let i = 0; i < n; i++) {
+    const c = document.createElement('i');
+    c.style.cssText = `left:${Math.random() * 100}%;background:${col[i % col.length]};animation-delay:${Math.random() * 0.8}s;animation-duration:${2.2 + Math.random() * 1.6}s;transform:rotate(${Math.random() * 360}deg)`;
+    if (i % 3 === 0) c.style.borderRadius = '50%';
+    box.appendChild(c);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 5200);
+}
+function bdayWelcome() {
+  const day = bdayDay(), climbs = bdayClimbs(R.wk);
+  if (!day || !climbs) return;
+  const key = new Date().toISOString().slice(0, 10);
+  if (store.get('bday.shown', '') === key) return;
+  store.set('bday.shown', key);
+  logEvent('compleanno', 'sorpresa mostrata');
+  confetti();
+  sheet(`<div class="bday-card"><div class="bday-cake" aria-hidden="true">🎂</div>
+    <h2>${day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${esc(bdayName())}!</h2>
+    <p>${day === 18 ? 'Oggi il rullo è tutto per te.' : 'Il compleanno era ieri, ma i festeggiamenti continuano in sella.'} Due ore e ventidue di pedalata con <b>quattro salite</b>: ogni salita è una candelina da spegnere.</p>
+    <p class="bday-candles" aria-label="Quattro candeline">🕯️🕯️🕯️🕯️</p>
+    <div class="row"><button class="btn primary" id="bdGo">Si parte!</button></div></div>`,
+    { onMount: (el, close) => { el.querySelector('#bdGo').onclick = close; } });
+}
+function bdayStart() {
+  const day = bdayDay(), climbs = bdayClimbs(R.wk);
+  R.bday = day && climbs ? { day, climbs, done: [], half: false, last: false } : null;
+  if (!R.bday) return;
+  logEvent('compleanno', 'allenamento di compleanno avviato');
+  confetti(60);
+  R.banner = { text: `🎂 ${day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Quattro candeline da spegnere: una per ogni salita.`, kind: 'ok', bday: R.sec + 40 };
+}
+// al cambio di blocco: candelina spenta, salita, discesa. Restituisce l'inizio della frase da dire.
+function bdayOnStep(loc) {
+  const B = R.bday; if (!B) return '';
+  const steps = R.wk.steps, cur = steps[loc.i];
+  let pre = '';
+  const prevI = loc.i - 1;
+  if (B.climbs.includes(prevI) && !B.done.includes(prevI)) {
+    B.done.push(prevI);
+    const left = B.climbs.length - B.done.length;
+    if (left) { pre += `Candelina spenta! ${left === 1 ? 'Ne manca una.' : 'Ne mancano ' + NUM_IT[left] + '.'} `; toast(`✨ Candelina spenta! ${left === 1 ? 'Ne manca una' : 'Ne mancano ' + NUM_IT[left]}`); }
+    else { pre += 'Tutte le candeline spente! Esprimi un desiderio. '; toast('✨ Tutte le candeline spente! Esprimi un desiderio'); confetti(); }
+  }
+  const k = B.climbs.indexOf(loc.i);
+  if (k >= 0) pre += k === B.climbs.length - 1 ? 'Ultima candelina: salita! ' : `Candelina ${NUM_IT[k + 1] === 'una' ? 'numero uno' : 'numero ' + NUM_IT[k + 1]}: salita! `;
+  else if (!cur.free && cur.d >= 360 && cur.d <= 480 && Math.max(cur.a, cur.b) < (cur.abs ? S.profile.ftp * 0.56 : 0.56)) pre += 'Discesa: goditi il panorama, oggi è la tua festa. ';
+  return pre;
+}
+// a metà allenamento e negli ultimi 25 minuti
+function bdayTick() {
+  const B = R.bday; if (!B || R.state !== 'running') return;
+  if (R.banner && R.banner.bday && R.sec >= R.banner.bday) R.banner = null;
+  const tot = Core.totalDur(R.wk.steps), loc = curLoc();
+  if (!loc || loc.tIn < 10) return;   // non sovrapporsi all'annuncio di un nuovo blocco
+  if (!B.half && R.sec >= Math.floor(tot / 2) && R.sec < tot / 2 + 60) { B.half = true; bdayLine('🍰 Metà allenamento: metà torta è già andata!', 'Metà allenamento: metà torta è già andata!'); }
+  if (!B.last && R.sec >= tot - 1500 && R.sec < tot - 1440) { B.last = true; bdayLine('🎁 Ultimi 25 minuti: la festa ti aspetta.', 'Ultimi venticinque minuti. La festa ti aspetta.'); }
+}
+function bdayCandles() {
+  const el = $('bday'); if (!el) return;
+  const B = R.state !== 'idle' ? R.bday : null;
+  el.hidden = !B;
+  if (B) el.innerHTML = `<span>🎂</span>${B.climbs.map(i => `<span class="${B.done.includes(i) ? 'out' : ''}" title="${B.done.includes(i) ? 'spenta' : 'da spegnere'}">${B.done.includes(i) ? '✨' : '🕯️'}</span>`).join('')}`;
+}
+
 const wOf = (st, t) => Math.round(Core.stepTarget(st, t, S.profile.ftp) * R.intensity / 100);
-function announceStep(step, loc) {
+function announceStep(step, loc, extra = '') {
   const first = loc.i === 0, who = first && S.profile.name ? S.profile.name + ', ' : '';
-  const lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
+  let lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
+  if (first && R.bday) lead = `${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Si parte. `;
+  lead += extra;
   if (step.free) { say(`${lead}${step.label}. Pedala libera, ${Core.sayDur(step.d)}.`, 'high'); return; }
   const up = step.b != null && step.a != null && Math.abs(step.b - step.a) > 0.02;
   const body = up ? `${step.label}. In salita da ${wOf(step, 0)} a ${wOf(step, step.d)} watt, ${Core.sayDur(step.d)}.` : step.d < 30 ? `${step.label}. ${wOf(step, 0)} watt.` : `${step.label}. ${wOf(step, 0)} watt, per ${Core.sayDur(step.d)}.`;
@@ -827,8 +923,9 @@ function coachCues(step, loc, p, c, hasCad) {
   if (step.cad && hasCad && c != null && Math.abs(c - step.cad) > 10 && R.sec - (q.lastCad || -99) >= 30 && loc.tIn >= 10) { if (say(`Cadenza ${step.cad}.`)) q.lastCad = R.sec; }
   if (S.profile.cheer && !step.free && tg > 0 && R.sec - q.lastCheer >= 150 && R.sec - q.lastTrack >= 8) {
     const hard = tg >= S.profile.ftp * 0.75, mid = step.d >= 120 && loc.tIn >= step.d / 2 && loc.left > 40;
-    if (loc.left <= 30 && loc.left > 8 && step.d >= 90 && hard) { if (say(Core.cheer(true, q.n))) { q.lastCheer = R.sec; q.n++; } }
-    else if (hard && mid) { const ph = Core.cheer(false, q.n); const nm = S.profile.name && q.n % 3 === 1; if (say(nm ? S.profile.name + ', ' + ph.charAt(0).toLowerCase() + ph.slice(1) : ph)) { q.lastCheer = R.sec; q.n++; } }
+    const ch = (end, n) => R.bday ? (end ? BDAY.cheersEnd : BDAY.cheers)[n % (end ? BDAY.cheersEnd : BDAY.cheers).length] : Core.cheer(end, n);
+    if (loc.left <= 30 && loc.left > 8 && step.d >= 90 && hard) { if (say(ch(true, q.n))) { q.lastCheer = R.sec; q.n++; } }
+    else if (hard && mid) { const ph = ch(false, q.n); const nm = S.profile.name && q.n % 3 === 1; if (say(nm ? S.profile.name + ', ' + ph.charAt(0).toLowerCase() + ph.slice(1) : ph)) { q.lastCheer = R.sec; q.n++; } }
   }
 }
 
@@ -857,13 +954,21 @@ function onSecond() {
       if (R.stepIdx !== -1) beep(1175, 0.35);
       R.stepIdx = loc.i; R.offset = 0; R.sent = null;
       if (R.cue) { R.cue.reached = false; R.cue.out = 0; R.cue.inz = 0; R.cue.wasOut = false; }
-      announceStep(R.wk.steps[loc.i], loc);
+      announceStep(R.wk.steps[loc.i], loc, bdayOnStep(loc));
     }
     if (R.cue && loc && R.state === 'running') coachCues(R.wk.steps[loc.i], loc, p, c, hasCad);
+    bdayTick();
     if (loc && loc.left <= 3 && loc.left >= 1 && Core.locate(R.wk.steps, R.sec + loc.left)) beep(880, 0.09);
     if (!loc && !R.wkDone) {
-      R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6); say('Allenamento completato. Ottimo lavoro.', 'high');
-      R.banner = { text: 'Allenamento completato. Puoi continuare a pedalare libera o toccare Termina per salvare.', kind: 'ok' };
+      R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6);
+      if (R.bday) {
+        say(`Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}. Due ore e ventidue e quattro candeline: regalo meritato.`, 'high');
+        confetti(140);
+        R.banner = { text: `🎉 Allenamento completato! ${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}: quattro candeline spente. Tocca Termina per salvare.`, kind: 'ok' };
+      } else {
+        say('Allenamento completato. Ottimo lavoro.', 'high');
+        R.banner = { text: 'Allenamento completato. Puoi continuare a pedalare libera o toccare Termina per salvare.', kind: 'ok' };
+      }
     }
   }
   // test a rampa: fine automatica quando la cadenza crolla
@@ -938,7 +1043,7 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null });
+  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
@@ -952,6 +1057,7 @@ async function saveRide() {
     events: R.events || [],
     rampFtp: R.rampFtp ?? (R.wk && R.wk.rampTest ? Math.round((Core.bestAvg(R.data.p, 60) || 0) * 0.75) || null : null),
     cadEst: cadMostlyEst(),
+    ...(R.bday ? { bday: R.bday.day } : {}),
     data: R.data
   };
   autosave();
@@ -1111,6 +1217,7 @@ function renderRide(full) {
   const pw = livePower(), hr = liveHr(), L = S.live, ok = fresh();
   const loc = curLoc(), step = loc ? R.wk.steps[loc.i] : null;
   const tg = targetW();
+  bdayCandles();
   $('pw').innerHTML = pw == null ? '<span class="ph">0</span>' : Math.round(pw);
   $('hero').style.setProperty('--zc', pw == null ? css('--ink') : zoneColor(pw / ftp));
   // riga obiettivo
@@ -1315,6 +1422,7 @@ function loadWorkout(id) {
   else { const w = findWorkout(id); R.wk = { id: w.id, name: w.name, steps: Core.expand(w.blocks), rampTest: !!w.rampTest }; R.mode = 'erg'; }
   R.intensity = 100; R.offset = 0; R.sent = null;
   showView('ride');
+  bdayWelcome();
 }
 
 function bindRide() {
@@ -1759,8 +1867,10 @@ async function openSession(id, justSaved) {
   const hz = sum.hrz, ht = hz.reduce((a, b) => a + b, 0) || 1;
   const stat = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
   const hrMax = S.profile.hrMax, hrB = [0, 0.6, 0.7, 0.8, 0.9, 1];
-  sheet(`${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
-    <h2>${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
+  if (justSaved && sess.bday) setTimeout(() => confetti(120), 300);
+  sheet(`${justSaved && sess.bday ? `<div class="bday-card"><div class="bday-cake" aria-hidden="true">🎂</div><p class="dedica">${sess.bday === 18 ? 'Buon compleanno' : 'Auguri ancora'}${esc(bdayName())}!</p><p>Quattro candeline spente in sella. ${BDAY_MSG ? '' : 'Te lo sei meritato tutto.'}</p>${BDAY_MSG ? `<p class="dedica bday-msg">${esc(BDAY_MSG)}</p>` : ''}</div>` : ''}
+    ${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
+    <h2>${sess.bday ? '🎂 ' : ''}${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
     ${justSaved ? `<div class="card"><b>Manda l’allenamento al coach</b><p>Ti guido passo passo: ci vuole un minuto.</p><div class="row"><button class="btn primary" id="shCoach2">Manda al coach</button></div></div>` : ''}
     ${sess.rampFtp ? `<div class="card ok"><b>FTP stimata: ${sess.rampFtp} W</b><p>Attuale: ${S.profile.ftp} W. Con la nuova FTP tutti gli allenamenti si ricalibrano.</p><div class="row"><button class="btn primary" id="setFtp">Usa ${sess.rampFtp} W come FTP</button></div></div>` : ''}
     <div class="stats">${stat(fmtDur(sum.dur), 'tempo')}${stat(fmt(sum.dist / 1000, 1), 'km')}${stat(fmt(sum.avgP), 'W medi')}${stat(fmt(sum.np), 'NP')}${stat(fmt(sum.IF, 2), 'IF')}${stat(fmt(sum.tss), 'TSS')}${stat(fmt(sum.kj), 'kJ')}${stat(fmt(sum.avgC), sess.cadEst ? 'rpm medi (stimati)' : 'rpm medi')}${stat(fmt(sum.maxP), 'W max')}${sum.hasHr ? stat(fmt(sum.avgH), 'bpm medi') + stat(fmt(sum.maxH), 'bpm max') : ''}${stat(fmt(sum.avgV, 1), 'km/h medi')}</div>

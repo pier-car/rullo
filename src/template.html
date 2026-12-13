@@ -376,6 +376,17 @@ body.mini-doc{margin:0;overflow:hidden}
 .st-guide>li.done>b{color:var(--ok)}
 .st-guide>li.done::marker{color:var(--ok)}
 .st-err{color:var(--danger);font-weight:500;margin:6px 0}
+/* ---------- Compleanno ---------- */
+.bday{display:flex;justify-content:center;gap:4px;font-size:22px;line-height:1;margin:4px 0 2px}
+.bday span{transition:transform .4s,opacity .4s}.bday span.out{opacity:.85;transform:scale(1.15)}
+.bday-card{text-align:center}.bday-card h2{margin-top:0}
+.bday-cake{font-size:64px;line-height:1;margin:4px 0 6px;animation:bdpop .8s ease-out}
+.bday-candles{font-size:30px;letter-spacing:4px;margin:6px 0 12px}
+.bday-card .dedica{margin:0 0 6px}.bday-msg{color:var(--ink)}
+@keyframes bdpop{0%{transform:scale(.3);opacity:0}70%{transform:scale(1.15);opacity:1}100%{transform:scale(1)}}
+.confetti{position:fixed;inset:0;pointer-events:none;z-index:2000;overflow:hidden}
+.confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:bdfall linear forwards}
+@keyframes bdfall{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(105vh) rotate(720deg);opacity:.9}}
 </style>
 </head>
 <body>
@@ -391,6 +402,7 @@ body.mini-doc{margin:0;overflow:hidden}
   <div class="hero" id="hero">
     <div class="power" aria-live="off"><span id="pw">–</span><small>W</small></div>
     <div class="tgt" id="tgtLine"></div>
+    <div class="bday" id="bday" hidden aria-label="Candeline di compleanno"></div>
     <div class="ribbon" aria-hidden="true">
       <span style="flex:.55;background:#8C97A8"></span><span style="flex:.2;background:#3B82F6"></span><span style="flex:.15;background:#22A86B"></span><span style="flex:.15;background:#E9B32A"></span><span style="flex:.15;background:#F07F2E"></span><span style="flex:.3;background:#E2464C"></span><span style="flex:.1;background:#9A5BE0"></span>
       <b id="tmark"></b><b id="marker"></b>

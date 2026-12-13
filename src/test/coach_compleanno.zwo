@@ -1,0 +1,21 @@
+<workout_file>
+  <author>Coach</author>
+  <name></name>
+  <description></description>
+  <sportType>bike</sportType>
+  <tags></tags>
+  <workout>
+    <SteadyState Duration="3000" Power="0.66"/>
+    <SteadyState Duration="240" Power="0.975" CadenceLow="80" CadenceHigh="90"/>
+    <SteadyState Duration="180" Power="0.48"/>
+    <SteadyState Duration="240" Power="0.975" CadenceLow="80" CadenceHigh="90"/>
+    <SteadyState Duration="180" Power="0.48"/>
+    <SteadyState Duration="420" Power="0.48"/>
+    <SteadyState Duration="240" Power="0.975" CadenceLow="80" CadenceHigh="90"/>
+    <SteadyState Duration="180" Power="0.48"/>
+    <SteadyState Duration="240" Power="0.975" CadenceLow="80" CadenceHigh="90"/>
+    <SteadyState Duration="180" Power="0.48"/>
+    <SteadyState Duration="420" Power="0.48"/>
+    <SteadyState Duration="3000" Power="0.66"/>
+  </workout>
+</workout_file>

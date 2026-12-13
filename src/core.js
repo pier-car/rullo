@@ -164,9 +164,11 @@ const Core = (() => {
     const n = steps.length;
     if (n < 3) return;
     let i = 0;
-    while (i < n - 1 && easy(steps[i])) { steps[i].label = 'Riscaldamento'; i++; }
+    // un blocco facile lungo (oltre 20 minuti, per esempio 50' in Z2) è lavoro di fondo, non riscaldamento
+    const warm = s => easy(s) && s.d <= 1200;
+    while (i < n - 1 && warm(steps[i])) { steps[i].label = 'Riscaldamento'; i++; }
     let j = n - 1;
-    while (j > i && easy(steps[j])) { steps[j].label = 'Defaticamento'; j--; }
+    while (j > i && warm(steps[j])) { steps[j].label = 'Defaticamento'; j--; }
     for (let k = i; k <= j; k++) {
       if (easy(steps[k]) && steps[k].d <= 600 && (hard(steps[k - 1]) || hard(steps[k + 1]))) steps[k].label = 'Recupero';
     }
@@ -211,7 +213,9 @@ const Core = (() => {
       const tag = m[1].toLowerCase(), at = {};
       m[2].replace(/(\w+)\s*=\s*["']([^"']*)["']/g, (_, k, v) => { at[k.toLowerCase()] = v; });
       const d = num(at.duration) || 0;
-      const cad = num(at.cadence) || null;
+      // cadenza singola (Cadence) o intervallo (CadenceLow/CadenceHigh, es. 80-90 rpm → 85)
+      const cl = num(at.cadencelow), ch = num(at.cadencehigh);
+      const cad = num(at.cadence) || (cl && ch ? Math.round((cl + ch) / 2) : cl || ch) || null;
       if (tag === 'warmup' || tag === 'cooldown' || tag === 'ramp') {
         blocks.push({ t: 'ramp', d, p0: num(at.powerlow) ?? 0.5, p1: num(at.powerhigh) ?? 0.5, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
       } else if (tag === 'steadystate' || tag === 'solidstate') {
