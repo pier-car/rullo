@@ -26,7 +26,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
    coachPeaking: sito di CoachPeaking, dove il coach vede le attività */
 /* Sorpresa di compleanno (18 dicembre, solo con l'allenamento del coach da 2 ore e 22 con 4 salite).
    BDAY_MSG: dedica facoltativa che compare a fine allenamento, per esempio 'Tanti auguri! Ti voglio bene.' */
-const BDAY_MSG = '';
+const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
 const APP_VERSION = '2.13';
@@ -792,7 +792,17 @@ function skipStep() {
 // Ogni salita è una candelina da spegnere.
 const BDAY = {
   cheers: ['Pedalata da festeggiata.', 'Oggi le gambe girano che è un regalo.', 'Compleanno in sella: niente male davvero.', 'Sei in controllo, festeggiata.', 'Che classe, anche oggi.'],
-  cheersEnd: ['Ultimi secondi: soffia forte!', 'Ancora poco, poi si festeggia.', 'Resisti, la torta è vicina.', 'Dai che la candelina si spegne!']
+  cheersEnd: ['Ultimi secondi: soffia forte!', 'Ancora poco, poi si festeggia.', 'Resisti, la torta è vicina.', 'Dai che la candelina si spegne!'],
+  // battute nei due blocchi lunghi in Z2 (minuto del blocco → frase); mai durante le salite
+  jokes: [
+    'Comunicazione di servizio: il rullo ha chiesto un giorno di ferie per il tuo compleanno. Richiesta respinta.',
+    'Ultim’ora: Pogačar ha chiesto il tuo numero. Vuole sapere come si fa a pedalare così il giorno del compleanno.',
+    'Messaggio dal frigo: la torta è al sicuro. Per ora.',
+    'Statistica inutilissima: con le pedalate di oggi avresti già gonfiato quaranta palloncini.',
+    'Il rullo è commosso, ma non lo dà a vedere: è un tipo riservato.',
+    'Secondo uno studio di zero scienziati, le candeline spente pedalando valgono doppio.'
+  ],
+  jokeAt: [[10, 25, 40], [6, 20, 38]]
 };
 const NUM_IT = ['nessuna', 'una', 'due', 'tre', 'quattro', 'cinque'];
 function bdayDay(d = new Date()) { return d.getMonth() === 11 && (d.getDate() === 18 || d.getDate() === 19) ? d.getDate() : 0; }
@@ -837,7 +847,8 @@ function bdayWelcome() {
 }
 function bdayStart() {
   const day = bdayDay(), climbs = bdayClimbs(R.wk);
-  R.bday = day && climbs ? { day, climbs, done: [], half: false, last: false } : null;
+  const longs = day && climbs ? R.wk.steps.map((st, i) => (st.d >= 2400 ? i : -1)).filter(i => i >= 0) : [];
+  R.bday = day && climbs ? { day, climbs, done: [], half: false, last: false, longs, joke: 0, jokesDone: {} } : null;
   if (!R.bday) return;
   logEvent('compleanno', 'allenamento di compleanno avviato');
   confetti(60);
@@ -867,7 +878,19 @@ function bdayTick() {
   const tot = Core.totalDur(R.wk.steps), loc = curLoc();
   if (!loc || loc.tIn < 10) return;   // non sovrapporsi all'annuncio di un nuovo blocco
   if (!B.half && R.sec >= Math.floor(tot / 2) && R.sec < tot / 2 + 60) { B.half = true; bdayLine('🍰 Metà allenamento: metà torta è già andata!', 'Metà allenamento: metà torta è già andata!'); }
-  if (!B.last && R.sec >= tot - 1500 && R.sec < tot - 1440) { B.last = true; bdayLine('🎁 Ultimi 25 minuti: la festa ti aspetta.', 'Ultimi venticinque minuti. La festa ti aspetta.'); }
+  if (!B.last && R.sec >= tot - 1500 && R.sec < tot - 1440) { B.last = true; bdayLine('🎁 Ultimi 25 minuti: la festa ti aspetta.', 'Ultimi venticinque minuti. La festa ti aspetta.'); return; }
+  // battute: nei blocchi lunghi, ai minuti previsti (finestra di 1 minuto), una alla volta
+  const li = B.longs.indexOf(loc.i);
+  if (li >= 0 && B.joke < BDAY.jokes.length) {
+    (BDAY.jokeAt[li] || []).forEach((m, k) => {
+      const key = li + '.' + k;
+      if (!B.jokesDone[key] && loc.tIn >= m * 60 && loc.tIn < m * 60 + 60 && performance.now() >= busyUntil) {
+        B.jokesDone[key] = true;
+        const j = BDAY.jokes[B.joke++];
+        bdayLine('😄 ' + j, j);
+      }
+    });
+  }
 }
 function bdayCandles() {
   const el = $('bday'); if (!el) return;
