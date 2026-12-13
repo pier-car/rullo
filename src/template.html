@@ -378,7 +378,7 @@ body.mini-doc{margin:0;overflow:hidden}
 .st-err{color:var(--danger);font-weight:500;margin:6px 0}
 /* ---------- Compleanno ---------- */
 .bday{display:flex;justify-content:center;gap:4px;font-size:22px;line-height:1;margin:4px 0 2px}
-.bday span{transition:transform .4s,opacity .4s}.bday span.out{opacity:.85;transform:scale(1.15)}
+.bday span{transition:transform .4s,opacity .4s,filter .4s}.bday span+span{filter:grayscale(1);opacity:.35}.bday span.out{filter:none;opacity:1;transform:scale(1.2);animation:bdpop .6s ease-out}
 .bday-card{text-align:center}.bday-card h2{margin-top:0}
 .bday-cake{font-size:64px;line-height:1;margin:4px 0 6px;animation:bdpop .8s ease-out}
 .bday-candles{font-size:30px;letter-spacing:4px;margin:6px 0 12px}
@@ -402,7 +402,7 @@ body.mini-doc{margin:0;overflow:hidden}
   <div class="hero" id="hero">
     <div class="power" aria-live="off"><span id="pw">–</span><small>W</small></div>
     <div class="tgt" id="tgtLine"></div>
-    <div class="bday" id="bday" hidden aria-label="Candeline di compleanno"></div>
+    <div class="bday" id="bday" hidden aria-label="Gelati di compleanno"></div>
     <div class="ribbon" aria-hidden="true">
       <span style="flex:.55;background:#8C97A8"></span><span style="flex:.2;background:#3B82F6"></span><span style="flex:.15;background:#22A86B"></span><span style="flex:.15;background:#E9B32A"></span><span style="flex:.15;background:#F07F2E"></span><span style="flex:.3;background:#E2464C"></span><span style="flex:.1;background:#9A5BE0"></span>
       <b id="tmark"></b><b id="marker"></b>
