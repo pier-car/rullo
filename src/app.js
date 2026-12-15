@@ -29,7 +29,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.14';
+const APP_VERSION = '2.15';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -989,7 +989,7 @@ function onSecond() {
       if (R.cue) { R.cue.reached = false; R.cue.out = 0; R.cue.inz = 0; R.cue.wasOut = false; }
       if (R.wk.rampTest) rampAnnounce(loc); else announceStep(R.wk.steps[loc.i], loc, bdayOnStep(loc));
     }
-    if (R.cue && loc && R.state === 'running') { if (R.wk.rampTest) rampCues(loc, c, hasCad); else coachCues(R.wk.steps[loc.i], loc, p, c, hasCad); }
+    if (R.cue && loc && R.state === 'running') { if (R.wk.rampTest) rampCues(loc, cn.v); else coachCues(R.wk.steps[loc.i], loc, p, c, hasCad); }
     bdayTick();
     if (loc && loc.left <= 3 && loc.left >= 1 && Core.locate(R.wk.steps, R.sec + loc.left)) beep(880, 0.09);
     if (!loc && !R.wkDone && R.wk.rampTest && R.rampFtp == null) endRampTest();
@@ -1058,10 +1058,11 @@ function rampAnnounce(loc) {
     say(hard ? `${w} watt. ${RAMP_CHEERS[(loc.i - 2) % RAMP_CHEERS.length]}` : `${w} watt.`, 'high');
   }
 }
-function rampCues(loc, c, hasCad) {
+function rampCues(loc, c) {
   const q = R.cue; R.track = null;
-  // cadenza che cala sotto 80 nei gradini: in ERG pedalare più agile aiuta a non piantarsi
-  if (loc.i > 0 && hasCad && c != null && c > 0 && c < 80 && loc.tIn >= 8 && R.sec - (q.lastCad || -99) >= 20) {
+  // cadenza che cala sotto 80 nei gradini: in ERG pedalare più agile aiuta a non piantarsi.
+  // Vale anche la cadenza stimata dalla velocità del rullo: a rapporto fisso segue fedelmente la pedalata.
+  if (loc.i > 0 && c != null && c > 0 && c < 80 && loc.tIn >= 8 && R.sec - (q.lastCad || -99) >= 20) {
     if (say('Gira le gambe: cadenza sopra 80.')) q.lastCad = R.sec;
   }
 }
@@ -1079,7 +1080,7 @@ function rampChecks() {
   const items = [
     { ok: on && ctrl && !demo, warn: !on || demo || !ctrl, txt: !t || !on ? 'Rullo non collegato' : demo ? 'Sei in modalità demo: per il test vero collega il rullo' : ctrl ? `Rullo collegato: regola i watt da solo (ERG)` : 'Il rullo è collegato in sola lettura: non può impostare i watt, ricollegalo', btn: !on || demo || !ctrl ? '<button class="btn" data-rt="tr">Collega il rullo</button>' : '' },
     { ok: hrOn, warn: !hrOn, txt: hrOn ? 'Cardio collegato' : 'Cardio non collegato (consigliato: sulla COROS attiva Trasmetti FC)', btn: hrOn ? '' : '<button class="btn" data-rt="hr">Collega il cardio</button>' },
-    { ok: cadReal, warn: !cadReal, txt: cadReal ? 'Cadenza misurata: il test si ferma da solo quando scende sotto 55 rpm' : on ? 'Cadenza non misurata: il test si ferma da solo quando la potenza crolla' : 'Cadenza: si vede appena colleghi il rullo e pedali' },
+    { ok: cadReal, warn: !cadReal, txt: cadReal ? 'Cadenza misurata: il test si ferma da solo quando scende sotto 55 rpm' : on ? 'Cadenza stimata dalla velocità del rullo: non cambiare rapporto, così resta affidabile. Il test si ferma da solo quando la potenza crolla' : 'Cadenza: si vede appena colleghi il rullo e pedali' },
     { ok: true, txt: `FTP attuale ${S.profile.ftp} W, peso ${S.profile.weight} kg <a href="#" data-rt="prof">modifica</a>` }
   ];
   return { ready: on && (ctrl || demo), html: items.map(x => `<li class="${x.ok ? 'ok' : x.warn ? 'warn' : ''}"><span>${x.ok ? '✓' : x.warn ? '!' : '·'}</span><div>${x.txt}${x.btn ? `<div class="row">${x.btn}</div>` : ''}</div></li>`).join('') };
@@ -1215,12 +1216,27 @@ function rampInfo(sess) {
   const kg = S.profile.weight || 0;
   return { best, top: top || null, wkg: kg ? sess.rampFtp / kg : null, prev: sess.ftp || S.profile.ftp };
 }
+// Cadenza media del primo e dell'ultimo gradino completo (almeno 30 s): un calo forte fa sottostimare la FTP
+function rampCad(sess) {
+  const d = sess.data || {}, m = {};
+  (d.st || []).forEach((s, i) => { const c = (d.c || [])[i]; if (s > 0 && c != null && c > 0) (m[s] = m[s] || []).push(c); });
+  const ks = Object.keys(m).map(Number).filter(k => m[k].length >= 30).sort((a, b) => a - b);
+  if (ks.length < 3) return null;
+  const avg = k => Math.round(m[k].reduce((a, b) => a + b, 0) / m[k].length);
+  const from = avg(ks[0]), to = avg(ks[ks.length - 1]);
+  return { from, to, drop: from - to };
+}
+function rampCadNote(sess) {
+  const c = rampCad(sess);
+  if (!c || c.drop < 15) return '';
+  return `La cadenza è scesa da circa ${c.from} a circa ${c.to} rpm${sess.cadEst ? ' (stimata)' : ''}. Con il rullo in ERG, a cadenza bassa ogni pedalata richiede più forza e le gambe cedono prima: la FTP stimata è probabilmente più bassa di quella vera. Al prossimo test tieni 85–95 rpm fino alla fine.`;
+}
 function rampCard(sess) {
   const r = rampInfo(sess), ratio = r.prev ? sess.rampFtp / r.prev : 1;
   const note = ratio < 0.9 ? '<p class="g-warn">È molto più bassa della FTP di prima: se ti sei fermata prima dello sfinimento o non eri riposata, la stima esce bassa. Parlane con il coach prima di cambiarla.</p>'
     : ratio > 1.1 ? '<p class="g-warn">È molto più alta della FTP di prima: ottimo! Confrontala con il coach prima di cambiarla.</p>' : '';
   return `<div class="card ok" id="rampRes"><b>FTP stimata: ${sess.rampFtp} W${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</b>
-    <p>Miglior minuto ${r.best} W${r.top ? `, ultimo gradino ${r.top} W` : ''}. FTP usata finora: ${r.prev} W.</p>${note}
+    <p>Miglior minuto ${r.best} W${r.top ? `, ultimo gradino ${r.top} W` : ''}. FTP usata finora: ${r.prev} W.</p>${note}${rampCadNote(sess) ? `<p class="g-warn">${rampCadNote(sess)}</p>` : ''}
     <p class="muted">Con la nuova FTP tutti gli allenamenti dell’app si ricalibrano. Aggiornala anche su CoachPeaking (o comunicala al coach): gli allenamenti che importi da lì usano le percentuali della FTP.</p>
     <div class="row"><button class="btn primary" id="setFtp" ${S.profile.ftp === sess.rampFtp ? 'disabled' : ''}>${S.profile.ftp === sess.rampFtp ? `FTP già impostata a ${sess.rampFtp} W` : `Usa ${sess.rampFtp} W come FTP`}</button></div></div>`;
 }
@@ -1830,7 +1846,17 @@ function reportHtml(sess, sum, an) {
     <p class="rp-meta"><span>Durata <b>${fmtDur(sum.dur)}</b></span><span>FTP usata <b>${sum.ftp} W</b></span><span>Potenza media <b>${fmt(sum.avgP)} W</b></span>${sum.hasHr ? `<span>FC media <b>${fmt(sum.avgH)} bpm</b></span>` : ''}${sum.avgC != null ? `<span>Cadenza media <b>${fmt(sum.avgC)} rpm${sess.cadEst ? ' (stimata)' : ''}</b></span>` : ''}</p>
     ${sess.cadEst && sum.avgC != null ? '<p class="rp-warn">La cadenza è stimata dalla velocità del rullo, non misurata da un sensore.</p>' : ''}</header>`;
   const sec = (title, body, cls = '') => `<section class="rp-s ${cls}"><h2>${title}</h2>${body}</section>`;
-  const parts = [head, sec(an.hasProgram ? 'Programma e watt eseguiti' : 'Watt eseguiti', reportChart(sess, an, sum), 'rp-keep')];
+  const parts = [head];
+  // test a rampa: prima il risultato; il programma finisce quando cedi, quindi niente «previsto» né rispetto del programma
+  const ramp = !!sess.rampFtp;
+  if (ramp) {
+    const r = rampInfo(sess), cn = rampCadNote(sess);
+    parts.push(sec('Risultato del test', `<p class="rp-big"><b>${sess.rampFtp} W</b> FTP stimata${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</p>
+      <p>Miglior minuto <b>${r.best} W</b>${r.top ? ` · ultimo gradino raggiunto <b>${r.top} W</b>` : ''} · FTP usata finora ${r.prev} W.</p>
+      <p class="rp-fn">FTP stimata = 75% del miglior minuto (test a rampa: +${RAMP.inc} W ogni minuto fino allo sfinimento).</p>
+      ${cn ? `<p class="rp-warn">${cn}</p>` : ''}`, 'rp-keep'));
+  }
+  parts.push(sec(an.hasProgram ? 'Programma e watt eseguiti' : 'Watt eseguiti', reportChart(sess, an, sum), 'rp-keep'));
 
   if (an.hasProgram) {
     if (an.groups.length) {
@@ -1848,9 +1874,12 @@ function reportHtml(sess, sum, an) {
       }).join('')));
     }
     const c = an.compliance;
-    if (c && c.pct != null) parts.push(sec('Rispetto del programma', `<p class="rp-big"><b>${fmt(c.pct)}%</b> del tempo entro ±5% dell’obiettivo <span class="rp-fn">(${fmtDur(c.inSecs)} su ${fmtDur(c.secs)} considerati)</span></p>`, 'rp-keep'));
+    if (!ramp && c && c.pct != null) parts.push(sec('Rispetto del programma', `<p class="rp-big"><b>${fmt(c.pct)}%</b> del tempo entro ±5% dell’obiettivo <span class="rp-fn">(${fmtDur(c.inSecs)} su ${fmtDur(c.secs)} considerati)</span></p>`, 'rp-keep'));
     const L = an.load, row = (l, a, b, d = 0) => `<tr><th>${l}</th><td>${a == null ? '–' : fmt(a, d)}</td><td>${b == null ? '–' : fmt(b, d)}</td></tr>`;
-    parts.push(sec('Carico', `<table class="rp-t rp-load"><thead><tr><th></th><th>Previsto</th><th>Eseguito</th></tr></thead><tbody><tr><th>Durata</th><td>${fmtDur(L.planned.dur)}</td><td>${fmtDur(L.actual.dur)}</td></tr>${row('TSS', L.planned.tss, L.actual.tss)}${row('IF', L.planned.IF, L.actual.IF, 2)}${row('NP (W)', L.planned.np, L.actual.np)}</tbody></table>
+    if (ramp) {
+      const r1 = (l, b, d = 0) => `<tr><th>${l}</th><td>${b == null ? '–' : fmt(b, d)}</td></tr>`;
+      parts.push(sec('Carico', `<table class="rp-t rp-load"><thead><tr><th></th><th>Eseguito</th></tr></thead><tbody><tr><th>Durata</th><td>${fmtDur(L.actual.dur)}</td></tr>${r1('TSS', L.actual.tss)}${r1('IF', L.actual.IF, 2)}${r1('NP (W)', L.actual.np)}</tbody></table>`, 'rp-keep'));
+    } else parts.push(sec('Carico', `<table class="rp-t rp-load"><thead><tr><th></th><th>Previsto</th><th>Eseguito</th></tr></thead><tbody><tr><th>Durata</th><td>${fmtDur(L.planned.dur)}</td><td>${fmtDur(L.actual.dur)}</td></tr>${row('TSS', L.planned.tss, L.actual.tss)}${row('IF', L.planned.IF, L.actual.IF, 2)}${row('NP (W)', L.planned.np, L.actual.np)}</tbody></table>
       ${L.planned.source !== 'programma' ? '<p class="rp-fn">Previsto calcolato sugli obiettivi registrati durante l’allenamento.</p>' : ''}`, 'rp-keep'));
     const hc = an.groups.filter(g => g.avgH || g.avgC != null);
     if (hc.length) {
