@@ -375,6 +375,13 @@ body.mini-doc{margin:0;overflow:hidden}
 /* ---------- Guida Strava ---------- */
 .st-guide>li.done>b{color:var(--ok)}
 .st-guide>li.done::marker{color:var(--ok)}
+.rt-how{padding-left:20px;margin:8px 0}.rt-how li{margin:6px 0;line-height:1.4}
+.rt-check,.rt-tips{list-style:none;padding:0;margin:6px 0}
+.rt-check li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.rt-check li>span{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--surface2)}
+.rt-check li.ok>span{background:var(--ok);color:#fff}.rt-check li.warn>span{background:var(--warn);color:#111}
+.rt-check li>div{flex:1}.rt-check .row{margin-top:6px}
+.rt-tips li{padding:3px 0 3px 18px;position:relative;line-height:1.4}.rt-tips li::before{content:'•';position:absolute;left:4px;color:var(--ink2)}
 .st-err{color:var(--danger);font-weight:500;margin:6px 0}
 /* ---------- Compleanno ---------- */
 .bday{display:flex;justify-content:center;gap:4px;font-size:22px;line-height:1;margin:4px 0 2px}
@@ -484,6 +491,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <p class="muted">L’orologio registra potenza, cadenza e velocità come con un rullo qualsiasi. Tieni lo schermo del telefono acceso durante l’allenamento.</p>
     </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
+    <p class="muted">Circa 20–30 minuti: ti guida passo passo e alla fine ti propone la nuova FTP.</p>
   </div>
   <div class="section"><h3>Le tue zone di potenza</h3><div class="zones" id="pZones"></div></div>
   <div class="section"><h3>Cadenza</h3><div id="pCad"></div></div>

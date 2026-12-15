@@ -375,6 +375,13 @@ body.mini-doc{margin:0;overflow:hidden}
 /* ---------- Guida Strava ---------- */
 .st-guide>li.done>b{color:var(--ok)}
 .st-guide>li.done::marker{color:var(--ok)}
+.rt-how{padding-left:20px;margin:8px 0}.rt-how li{margin:6px 0;line-height:1.4}
+.rt-check,.rt-tips{list-style:none;padding:0;margin:6px 0}
+.rt-check li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.rt-check li>span{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:var(--surface2)}
+.rt-check li.ok>span{background:var(--ok);color:#fff}.rt-check li.warn>span{background:var(--warn);color:#111}
+.rt-check li>div{flex:1}.rt-check .row{margin-top:6px}
+.rt-tips li{padding:3px 0 3px 18px;position:relative;line-height:1.4}.rt-tips li::before{content:'•';position:absolute;left:4px;color:var(--ink2)}
 .st-err{color:var(--danger);font-weight:500;margin:6px 0}
 /* ---------- Compleanno ---------- */
 .bday{display:flex;justify-content:center;gap:4px;font-size:22px;line-height:1;margin:4px 0 2px}
@@ -484,6 +491,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <p class="muted">L’orologio registra potenza, cadenza e velocità come con un rullo qualsiasi. Tieni lo schermo del telefono acceso durante l’allenamento.</p>
     </div>
     <div class="row"><button class="btn" id="pRamp">Fai il test FTP a rampa</button></div>
+    <p class="muted">Circa 20–30 minuti: ti guida passo passo e alla fine ti propone la nuova FTP.</p>
   </div>
   <div class="section"><h3>Le tue zone di potenza</h3><div class="zones" id="pZones"></div></div>
   <div class="section"><h3>Cadenza</h3><div id="pCad"></div></div>
@@ -1145,7 +1153,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.13';
+const APP_VERSION = '2.14';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1255,6 +1263,10 @@ const R = {
 const W = (t, d, a, b, x = {}) => Object.assign({ t, d }, t === 'ramp' ? { p0: a, p1: b } : t === 'steady' ? { p: a } : {}, x);
 const WARM = W('ramp', 600, 0.45, 0.75, { label: 'Riscaldamento' });
 const COOL = W('ramp', 300, 0.6, 0.4, { label: 'Defaticamento' });
+// Test FTP a rampa (protocollo classico): 5' di riscaldamento fino a 100 W, poi +20 W ogni minuto fino allo sfinimento.
+// FTP stimata = 75% del miglior minuto. Fine automatica: cadenza sotto 55 rpm (o potenza sotto il 60% se la cadenza
+// non è misurata) per 8 secondi di fila.
+const RAMP = { warm: 300, start: 100, inc: 20, n: 27, k: 0.75, cadMin: 55, failSec: 8 };
 const PRESETS = [
   { id: 'p-z2', name: 'Fondo aerobico', desc: 'La base del triathlon: ritmo a cui riesci a parlare. Tieni la cadenza tra 85 e 95.',
     blocks: [W('ramp', 600, 0.45, 0.65, { label: 'Riscaldamento' }), W('steady', 1800, 0.68, null, { cad: 90 }), W('ramp', 300, 0.6, 0.45, { label: 'Defaticamento' })] },
@@ -1271,9 +1283,9 @@ const PRESETS = [
   { id: 'p-rec', name: 'Recupero attivo', desc: 'Gambe che girano senza fatica, il giorno dopo un allenamento duro.',
     blocks: [W('steady', 1800, 0.5, null, { cad: 90, label: 'Recupero' })] },
   { id: 'p-ramp', name: 'Test FTP a rampa', rampTest: true,
-    desc: '+20 W ogni minuto finché non riesci più a tenere la pedalata. La FTP stimata è il 75% del miglior minuto.',
-    blocks: [W('ramp', 300, 60, 100, { abs: true, label: 'Riscaldamento' })]
-      .concat(Array.from({ length: 27 }, (_, i) => W('steady', 60, 80 + i * 20, null, { abs: true, label: `Gradino ${80 + i * 20} W` }))) }
+    desc: '5′ di riscaldamento, poi da 100 W +20 W ogni minuto finché non riesci più a tenere la pedalata. La FTP stimata è il 75% del miglior minuto.',
+    blocks: [W('ramp', RAMP.warm, 60, RAMP.start, { abs: true, label: 'Riscaldamento' })]
+      .concat(Array.from({ length: RAMP.n }, (_, i) => W('steady', 60, RAMP.start + i * RAMP.inc, null, { abs: true, label: `Gradino ${RAMP.start + i * RAMP.inc} W` }))) }
 ];
 const allWorkouts = () => S.custom.concat(PRESETS);
 const findWorkout = id => allWorkouts().find(w => w.id === id);
@@ -1807,7 +1819,7 @@ function liveHr() {
   return null;
 }
 const maxW = () => (S.trainer && S.trainer.range && S.trainer.range.max > 0) ? S.trainer.range.max : 2000;
-function curLoc() { return R.wk ? Core.locate(R.wk.steps, R.sec) : null; }
+function curLoc() { return R.wk && R.rampFtp == null ? Core.locate(R.wk.steps, R.sec) : null; }
 function curStep() { const l = curLoc(); return l ? R.wk.steps[l.i] : null; }
 function inFree() { if (!R.wk) return false; const s = curStep(); return !s || s.free; }
 function targetW() {
@@ -1822,6 +1834,8 @@ function targetW() {
 }
 const simGrade = () => Math.round(clamp(R.grade + (R.gear - 6) * 0.8, -10, 20) * 10) / 10;
 const ergActive = () => R.mode === 'erg' && !inFree() && !(R.wk && R.state === 'idle') && !(R.rampFtp != null);
+// test a rampa in corso (non ancora finito): niente correzioni manuali, niente salti
+const rampLive = () => !!(R.wk && R.wk.rampTest && R.state !== 'idle' && R.rampFtp == null);
 
 function applyControl() {
   const t = S.trainer;
@@ -1839,6 +1853,8 @@ function applyControl() {
 function hrMissing() { return !S.profile.hrWarnOff && store.get('hrOnce', false) && !R.hrAsked && (!S.hr || S.hrState === 'off') && liveHr() == null; }
 function startRide() {
   unlockAudio(); unlockVoice();
+  // test FTP: sempre prima la guida con i controlli (rullo, cardio, cadenza) e le impostazioni giuste
+  if (R.state === 'idle' && R.wk && R.wk.rampTest && !R.rampOk) { rampGuide(); return; }
   if (R.state === 'idle' && S.trainer && S.trainerState !== 'off' && hrMissing()) {
     R.hrAsked = true;
     sheet(`<h2>Il cardio non è collegato</h2><p>Il cardio non è collegato: nel file e nel report del coach non ci sarà la frequenza.</p>
@@ -2095,11 +2111,12 @@ function onSecond() {
       if (R.stepIdx !== -1) beep(1175, 0.35);
       R.stepIdx = loc.i; R.offset = 0; R.sent = null;
       if (R.cue) { R.cue.reached = false; R.cue.out = 0; R.cue.inz = 0; R.cue.wasOut = false; }
-      announceStep(R.wk.steps[loc.i], loc, bdayOnStep(loc));
+      if (R.wk.rampTest) rampAnnounce(loc); else announceStep(R.wk.steps[loc.i], loc, bdayOnStep(loc));
     }
-    if (R.cue && loc && R.state === 'running') coachCues(R.wk.steps[loc.i], loc, p, c, hasCad);
+    if (R.cue && loc && R.state === 'running') { if (R.wk.rampTest) rampCues(loc, c, hasCad); else coachCues(R.wk.steps[loc.i], loc, p, c, hasCad); }
     bdayTick();
     if (loc && loc.left <= 3 && loc.left >= 1 && Core.locate(R.wk.steps, R.sec + loc.left)) beep(880, 0.09);
+    if (!loc && !R.wkDone && R.wk.rampTest && R.rampFtp == null) endRampTest();
     if (!loc && !R.wkDone) {
       R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6);
       if (R.bday) {
@@ -2115,9 +2132,9 @@ function onSecond() {
   // test a rampa: fine automatica quando la cadenza crolla
   if (R.wk && R.wk.rampTest && loc && loc.i > 0 && R.rampFtp == null) {
     const rt = targetW() || 0;
-    const failing = hasCad ? c < 55 : (rt > 0 && p < rt * 0.6);
+    const failing = hasCad ? c < RAMP.cadMin : (rt > 0 && p < rt * 0.6);
     R.rampLow = failing ? R.rampLow + 1 : 0;
-    if (R.rampLow >= 8) endRampTest();
+    if (R.rampLow >= RAMP.failSec) endRampTest();
   }
   // protezione "spirale" ERG: se la cadenza crolla, dimezza i watt finché riparte
   if (ergActive() && !(R.wk && R.wk.rampTest) && R.state === 'running') {
@@ -2135,12 +2152,108 @@ function onSecond() {
 }
 function endRampTest() {
   const best = Core.bestAvg(R.data.p, 60);
-  R.rampFtp = best ? Math.round(best * 0.75) : null;
+  const ftp = best ? Math.round(best * RAMP.k) : null;
+  // da qui il programma è finito (curLoc → null): il rullo passa a pendenza leggera per sciogliere le gambe
+  R.rampFtp = ftp || 0; R.rampBest = best ? Math.round(best) : null;
+  R.wkDone = true; R.stepIdx = -1;
   R.mode = 'sim'; R.grade = 0; R.gear = 4; R.sent = null;
+  logEvent('allenamento', `test FTP finito a ${fmtDur(R.sec)}: miglior minuto ${R.rampBest ?? '–'} W, FTP stimata ${ftp ?? '–'} W`);
   logEvent('modalità', 'test FTP finito: passata a pendenza'); addEvent('mode', { v: 'sim' });
   beep(1175, 0.6);
-  R.banner = { text: R.rampFtp ? `Test finito. FTP stimata: ${R.rampFtp} W. Pedala piano qualche minuto, poi tocca Termina.` : 'Test finito: dati insufficienti per stimare la FTP.', kind: 'ok' };
-  R.ms = Math.max(R.ms, (Core.totalDur(R.wk.steps)) * 1000);
+  if (ftp) {
+    say(`Test finito, bravissima! FTP stimata: ${ftp} watt. Ora pedala piano per qualche minuto, poi tocca Termina e salva.`, 'high');
+    R.banner = { text: `Test finito! FTP stimata: ${ftp} W (miglior minuto ${R.rampBest} W). Pedala piano 5–10 minuti, poi tocca Termina e Salva: potrai usarla come nuova FTP.`, kind: 'ok' };
+  } else {
+    say('Test finito, ma i dati non bastano per stimare la FTP.', 'high');
+    R.banner = { text: 'Test finito: dati insufficienti per stimare la FTP (serve almeno un minuto di potenza registrata).', kind: 'warn' };
+  }
+}
+// Voce del test: annunci brevi a ogni gradino, niente preavvisi ripetuti né incoraggiamenti generici.
+const RAMP_CHEERS = ['Brava, tieni la cadenza.', 'Gambe che girano: vai!', 'Ancora un gradino, ce la fai.', 'Respira e spingi.', 'Ogni minuto in più conta.', 'Stringi i denti, sei fortissima.'];
+function rampAnnounce(loc) {
+  const st = R.wk.steps[loc.i], w = Math.round(st.a);
+  if (loc.i === 0) {
+    const who = S.profile.name ? S.profile.name + ', s' : 'S';
+    say(`${who}i parte. Cinque minuti di riscaldamento, da 60 a ${RAMP.start} watt. Cadenza tra 85 e 95, il rullo regola i watt da solo.`, 'high');
+  } else if (loc.i === 1) {
+    say(`Inizia il test: ${w} watt. Ogni minuto più ${RAMP.inc}. Vai finché ce la fai.`, 'high');
+  } else {
+    const hard = w >= (S.profile.ftp || 150) * 0.9;
+    say(hard ? `${w} watt. ${RAMP_CHEERS[(loc.i - 2) % RAMP_CHEERS.length]}` : `${w} watt.`, 'high');
+  }
+}
+function rampCues(loc, c, hasCad) {
+  const q = R.cue; R.track = null;
+  // cadenza che cala sotto 80 nei gradini: in ERG pedalare più agile aiuta a non piantarsi
+  if (loc.i > 0 && hasCad && c != null && c > 0 && c < 80 && loc.tIn >= 8 && R.sec - (q.lastCad || -99) >= 20) {
+    if (say('Gira le gambe: cadenza sopra 80.')) q.lastCad = R.sec;
+  }
+}
+// Guida prima del test: in cosa consiste, controlli dei dispositivi e impostazioni fissate.
+function rampExpect() {
+  const ftp = S.profile.ftp || 150, best = ftp / RAMP.k;
+  const n = Math.max(0, Math.ceil((best - RAMP.start) / RAMP.inc));
+  return { w: RAMP.start + n * RAMP.inc, min: Math.round(RAMP.warm / 60 + n + 1) };
+}
+function rampChecks() {
+  const t = S.trainer, on = !!t && S.trainerState === 'on', demo = !!(t && t.isDemo);
+  const ctrl = on && !!t.canControl;
+  const hrOn = (S.hr && S.hrState === 'on') || liveHr() != null;
+  const cn = cadNow(), cadReal = !!S.live.cadSeen || cn.src === 'sensor';
+  const items = [
+    { ok: on && ctrl && !demo, warn: !on || demo || !ctrl, txt: !t || !on ? 'Rullo non collegato' : demo ? 'Sei in modalità demo: per il test vero collega il rullo' : ctrl ? `Rullo collegato: regola i watt da solo (ERG)` : 'Il rullo è collegato in sola lettura: non può impostare i watt, ricollegalo', btn: !on || demo || !ctrl ? '<button class="btn" data-rt="tr">Collega il rullo</button>' : '' },
+    { ok: hrOn, warn: !hrOn, txt: hrOn ? 'Cardio collegato' : 'Cardio non collegato (consigliato: sulla COROS attiva Trasmetti FC)', btn: hrOn ? '' : '<button class="btn" data-rt="hr">Collega il cardio</button>' },
+    { ok: cadReal, warn: !cadReal, txt: cadReal ? 'Cadenza misurata: il test si ferma da solo quando scende sotto 55 rpm' : on ? 'Cadenza non misurata: il test si ferma da solo quando la potenza crolla' : 'Cadenza: si vede appena colleghi il rullo e pedali' },
+    { ok: true, txt: `FTP attuale ${S.profile.ftp} W, peso ${S.profile.weight} kg <a href="#" data-rt="prof">modifica</a>` }
+  ];
+  return { ready: on && (ctrl || demo), html: items.map(x => `<li class="${x.ok ? 'ok' : x.warn ? 'warn' : ''}"><span>${x.ok ? '✓' : x.warn ? '!' : '·'}</span><div>${x.txt}${x.btn ? `<div class="row">${x.btn}</div>` : ''}</div></li>`).join('') };
+}
+function rampGuide() {
+  const ex = rampExpect();
+  sheet(`<h2>Test FTP a rampa</h2>
+    <p><b>In cosa consiste.</b> Serve a stimare la FTP, la potenza che riesci a tenere per circa un’ora: tutte le zone degli allenamenti si calcolano da lì.</p>
+    <ol class="rt-how">
+      <li><b>5 minuti di riscaldamento</b>, da 60 a ${RAMP.start} W.</li>
+      <li><b>Poi la rampa:</b> si parte da ${RAMP.start} W e <b>ogni minuto +${RAMP.inc} W</b>. Il rullo imposta i watt da solo (ERG): tu pensa solo a tenere la <b>cadenza tra 85 e 95</b>, seduta, senza cambiare rapporto.</li>
+      <li><b>Vai fino allo sfinimento.</b> È normale che diventi durissimo: ogni minuto in più alza la stima. Il test finisce da solo quando la pedalata crolla, oppure tocca Termina.</li>
+      <li><b>Risultato:</b> FTP = 75% del miglior minuto. Con la FTP attuale (${S.profile.ftp} W) il gradino da raggiungere è intorno a <b>${ex.w} W</b>, verso il minuto ${ex.min}: prova a superarlo!</li>
+    </ol>
+    <h3>Controlli</h3>
+    <ul class="rt-check" id="rtCheck"></ul>
+    <h3>Prima di partire</h3>
+    <ul class="rt-tips">
+      <li>Riposata: niente allenamenti duri ieri. Mangiato 2–3 ore prima.</li>
+      <li>Ventilatore acceso, borraccia e asciugamano a portata di mano.</li>
+      <li>Corona piccola e un pignone centrale; non cambiarlo durante il test.</li>
+      <li>Alla fine pedala piano 5–10 minuti, poi Termina → Salva → <b>Usa come FTP</b>.</li>
+    </ul>
+    <p class="muted">Impostati in automatico: modalità ERG, intensità 100%, nessuna correzione dei watt. Durante il test i controlli per cambiare i watt sono nascosti.</p>
+    <div class="row"><button class="btn primary big" id="rtGo">Inizia il test</button></div>
+    <p class="muted" id="rtWhy"></p>`,
+    { onMount: (el, close) => {
+      let last = '';
+      const draw = () => {
+        if (!el.isConnected) { clearInterval(h); return; }
+        const c = rampChecks();
+        if (c.html !== last) { el.querySelector('#rtCheck').innerHTML = c.html; last = c.html; }
+        el.querySelector('#rtGo').disabled = !c.ready;
+        el.querySelector('#rtWhy').textContent = c.ready ? '' : 'Collega il rullo per iniziare.';
+      };
+      const h = setInterval(draw, 1000); draw();
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-rt]'); if (!b) return;
+        e.preventDefault();
+        if (b.dataset.rt === 'tr') connectTrainer();
+        else if (b.dataset.rt === 'hr') connectHr();
+        else if (b.dataset.rt === 'prof') { close(); showView('profile'); }
+      });
+      el.querySelector('#rtGo').onclick = () => {
+        if (!rampChecks().ready) return;
+        Object.assign(R, { rampOk: true, hrAsked: true, mode: 'erg', intensity: 100, offset: 0, sent: null });
+        logEvent('allenamento', `test FTP: guida confermata (FTP ${S.profile.ftp} W)`);
+        close(); startRide();
+      };
+    } });
 }
 
 function tick() {
@@ -2184,7 +2297,7 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
+  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, rampBest: null, rampOk: false, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
@@ -2219,6 +2332,22 @@ async function persistSession(sess) {
   return true;
 }
 // programma salvato con l'allenamento: etichetta e durata come sempre, più i watt (a, b) per il confronto nel report
+// Risultato del test a rampa nella scheda della sessione
+function rampInfo(sess) {
+  const d = sess.data || {}, best = Math.round(Core.bestAvg(d.p || [], 60) || 0);
+  let top = 0; (d.g || []).forEach((x, i) => { if (x != null && (d.st || [])[i] > 0) top = Math.max(top, x); });
+  const kg = S.profile.weight || 0;
+  return { best, top: top || null, wkg: kg ? sess.rampFtp / kg : null, prev: sess.ftp || S.profile.ftp };
+}
+function rampCard(sess) {
+  const r = rampInfo(sess), ratio = r.prev ? sess.rampFtp / r.prev : 1;
+  const note = ratio < 0.9 ? '<p class="g-warn">È molto più bassa della FTP di prima: se ti sei fermata prima dello sfinimento o non eri riposata, la stima esce bassa. Parlane con il coach prima di cambiarla.</p>'
+    : ratio > 1.1 ? '<p class="g-warn">È molto più alta della FTP di prima: ottimo! Confrontala con il coach prima di cambiarla.</p>' : '';
+  return `<div class="card ok" id="rampRes"><b>FTP stimata: ${sess.rampFtp} W${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</b>
+    <p>Miglior minuto ${r.best} W${r.top ? `, ultimo gradino ${r.top} W` : ''}. FTP usata finora: ${r.prev} W.</p>${note}
+    <p class="muted">Con la nuova FTP tutti gli allenamenti dell’app si ricalibrano. Aggiornala anche su CoachPeaking (o comunicala al coach): gli allenamenti che importi da lì usano le percentuali della FTP.</p>
+    <div class="row"><button class="btn primary" id="setFtp" ${S.profile.ftp === sess.rampFtp ? 'disabled' : ''}>${S.profile.ftp === sess.rampFtp ? `FTP già impostata a ${sess.rampFtp} W` : `Usa ${sess.rampFtp} W come FTP`}</button></div></div>`;
+}
 function savedSteps() { return R.wk ? R.wk.steps.map(s => ({ label: s.label, d: s.d, a: s.a, b: s.b, abs: !!s.abs, free: !!s.free })) : null; }
 function autosave() {
   if (!R.data || R.state === 'idle') return;
@@ -2364,7 +2493,7 @@ function renderRide(full) {
   // riga obiettivo
   const erg = ergActive();
   if (R.wk && R.state === 'idle') $('tgtLine').innerHTML = `Primo blocco <b>${R.wk.steps[0].free ? 'libero' : Math.round(Core.stepTarget(R.wk.steps[0], 0, ftp)) + ' W'}</b>`;
-  else if (R.rampFtp != null) $('tgtLine').innerHTML = `FTP stimata <b>${R.rampFtp} W</b>`;
+  else if (R.rampFtp != null) $('tgtLine').innerHTML = R.rampFtp ? `FTP stimata <b>${R.rampFtp} W</b>` : 'Test finito';
   else if (erg) $('tgtLine').innerHTML = `Obiettivo <b>${Math.round(R.rescue ? Math.max(50, tg * 0.5) : tg)} W</b>${R.wk && R.intensity !== 100 ? ` <span class="pill">${R.intensity}%</span>` : ''}${R.offset ? ` <span class="pill">${R.offset > 0 ? '+' : ''}${R.offset} W</span>` : ''}`;
   else if (R.wk && tg != null) $('tgtLine').innerHTML = `Obiettivo <b>${Math.round(tg)} W</b> <span class="pill">ERG spento</span>`;
   else $('tgtLine').innerHTML = `Pendenza <b>${fmt(simGrade(), 1)}%</b> <span class="pill">marcia ${R.gear}</span>`;
@@ -2427,9 +2556,11 @@ function renderRide(full) {
   const simShown = R.mode === 'sim' || inFree();
   const st0 = R.state;
   const wkIdle = !!R.wk && st0 === 'idle';
-  $('adjErg').hidden = simShown || wkIdle;
+  const ramp = rampLive();
+  $('modeSeg').hidden = ramp;
+  $('adjErg').hidden = simShown || wkIdle || ramp;
   $('adjSim').hidden = !simShown;
-  $('adjInt').hidden = !R.wk || simShown || wkIdle;
+  $('adjInt').hidden = !R.wk || simShown || wkIdle || ramp;
   $('ergLabel').textContent = R.wk ? 'Correggi questo blocco' : 'Watt obiettivo';
   $('ergVal').textContent = R.wk ? (R.offset > 0 ? '+' : '') + R.offset : R.ergW;
   $('intVal').textContent = R.intensity;
@@ -2439,7 +2570,7 @@ function renderRide(full) {
   $('bStart').hidden = st !== 'idle';
   $('bPause').hidden = st !== 'running';
   $('bResume').hidden = st !== 'paused';
-  $('bSkip').hidden = st === 'idle' || !R.wk || !curLoc();
+  $('bSkip').hidden = st === 'idle' || !R.wk || !curLoc() || ramp;
   $('bEnd').hidden = st === 'idle';
 }
 
@@ -2500,7 +2631,7 @@ const Mini = (() => {
     el.dataset.s = tr ? tr.state : '';
     let t;
     if (R.wk && st === 'idle') t = 'Pronto: avvia dalla schermata grande';
-    else if (R.rampFtp != null) t = `FTP stimata ${R.rampFtp} W`;
+    else if (R.rampFtp != null) t = R.rampFtp ? `FTP stimata ${R.rampFtp} W` : 'Test finito';
     else if (erg) t = `Obiettivo ${Math.round(R.rescue ? Math.max(50, tg * 0.5) : tg)} W`;
     else if (R.wk && tg != null) t = `Obiettivo ${Math.round(tg)} W`;
     else t = `Pendenza ${fmt(simGrade(), 1)}%`;
@@ -2561,8 +2692,9 @@ function pickWorkoutSheet() {
 function loadWorkout(id) {
   if (!id) { R.wk = null; }
   else { const w = findWorkout(id); R.wk = { id: w.id, name: w.name, steps: Core.expand(w.blocks), rampTest: !!w.rampTest }; R.mode = 'erg'; }
-  R.intensity = 100; R.offset = 0; R.sent = null;
+  R.intensity = 100; R.offset = 0; R.sent = null; R.rampOk = false;
   showView('ride');
+  if (R.wk && R.wk.rampTest) rampGuide();
   bdayWelcome();
 }
 
@@ -2760,7 +2892,7 @@ function coachText(sess, sum) {
   const work = Core.workLines(Core.analyze(sess, S.profile, sum), sess.cadEst);
   if (work.length) lines.push('', 'Blocchi di lavoro:', ...work);
   if (sess.rpe || sess.note) lines.push('', [sess.rpe ? `Sforzo percepito ${sess.rpe}/10` : '', sess.note ? `Note: ${sess.note}` : ''].filter(Boolean).join('. '));
-  if (sess.rampFtp) lines.push('', `Test a rampa: FTP stimata ${sess.rampFtp} W`);
+  if (sess.rampFtp) { const r = rampInfo(sess); lines.push('', `Test a rampa: FTP stimata ${sess.rampFtp} W${r.wkg ? ` (${fmt(r.wkg, 2)} W/kg)` : ''}, miglior minuto ${r.best} W, ultimo gradino ${r.top} W`); }
   return lines.join('\n');
 }
 /* ---------- Report per il coach: programma contro eseguito ---------- */
@@ -3013,7 +3145,7 @@ async function openSession(id, justSaved) {
     ${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
     <h2>${sess.bday ? '🎂 ' : ''}${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
     ${justSaved ? `<div class="card"><b>Manda l’allenamento al coach</b><p>Ti guido passo passo: ci vuole un minuto.</p><div class="row"><button class="btn primary" id="shCoach2">Manda al coach</button></div></div>` : ''}
-    ${sess.rampFtp ? `<div class="card ok"><b>FTP stimata: ${sess.rampFtp} W</b><p>Attuale: ${S.profile.ftp} W. Con la nuova FTP tutti gli allenamenti si ricalibrano.</p><div class="row"><button class="btn primary" id="setFtp">Usa ${sess.rampFtp} W come FTP</button></div></div>` : ''}
+    ${sess.rampFtp ? rampCard(sess) : ''}
     <div class="stats">${stat(fmtDur(sum.dur), 'tempo')}${stat(fmt(sum.dist / 1000, 1), 'km')}${stat(fmt(sum.avgP), 'W medi')}${stat(fmt(sum.np), 'NP')}${stat(fmt(sum.IF, 2), 'IF')}${stat(fmt(sum.tss), 'TSS')}${stat(fmt(sum.kj), 'kJ')}${stat(fmt(sum.avgC), sess.cadEst ? 'rpm medi (stimati)' : 'rpm medi')}${stat(fmt(sum.maxP), 'W max')}${sum.hasHr ? stat(fmt(sum.avgH), 'bpm medi') + stat(fmt(sum.maxH), 'bpm max') : ''}${stat(fmt(sum.avgV, 1), 'km/h medi')}</div>
     <canvas class="chart" id="sChart"></canvas>
     <p class="legend"><i style="background:var(--z4)"></i>potenza per zona <i class="dash"></i>obiettivo ${sum.hasHr ? '<i style="background:var(--hr)"></i>cardio' : ''}</p>
