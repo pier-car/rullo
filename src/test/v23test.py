@@ -132,7 +132,7 @@ async def main():
         await pg.goto('http://localhost:8765/index_t.html'); await pg.wait_for_timeout(500)
         await pg.evaluate("document.querySelectorAll('.welcome,.guide').forEach(e=>e.remove()); connectDemo(); showView('ride')")
         await pg.wait_for_timeout(600)
-        await pg.evaluate("loadWorkout(store.get('workouts',[])[0] ? store.get('workouts',[])[0].id : 'p-ramp')")
+        await pg.evaluate("loadWorkout(store.get('workouts',[])[0] ? store.get('workouts',[])[0].id : 'p-rec')")
         await pg.evaluate("R.wk = R.wk || null")
         wk = await pg.evaluate("!!R.wk")
         await pg.click('#modeSeg button[data-mode="sim"]')
