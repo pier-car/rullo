@@ -69,6 +69,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .power small{font:600 20px var(--num);color:var(--ink2);margin-left:4px;letter-spacing:0}
 .tgt{font:500 21px/1.3 var(--num);color:var(--ink2);margin-top:6px}
 .tgt b{color:var(--ink);font-weight:700;font-size:26px}
+.ergnote{font:500 14px/1.35 var(--font);color:var(--ink2);margin-top:4px}
+.m.key{box-shadow:inset 0 0 0 2px var(--primary)}
+.pill.warn{background:var(--warn);color:#111}
 .pill.trk{background:var(--surface2);border:1px solid var(--line,transparent)}.pill.trk[data-s="ok"]{background:var(--ok);color:#fff}.pill.trk[data-s="low"],.pill.trk[data-s="high"]{background:var(--warn);color:#111}
 .pill{display:inline-block;font:600 14px/1 var(--font);background:var(--surface2);color:var(--ink);border-radius:999px;padding:4px 8px;vertical-align:3px}
 .ribbon{position:relative;display:flex;height:9px;margin:12px 2px 4px;border-radius:5px;overflow:visible}
@@ -409,6 +412,7 @@ body.mini-doc{margin:0;overflow:hidden}
   <div class="hero" id="hero">
     <div class="power" aria-live="off"><span id="pw">–</span><small>W</small></div>
     <div class="tgt" id="tgtLine"></div>
+    <div class="ergnote" id="ergNote" hidden></div>
     <div class="bday" id="bday" hidden aria-label="Gelati di compleanno"></div>
     <div class="ribbon" aria-hidden="true">
       <span style="flex:.55;background:#8C97A8"></span><span style="flex:.2;background:#3B82F6"></span><span style="flex:.15;background:#22A86B"></span><span style="flex:.15;background:#E9B32A"></span><span style="flex:.15;background:#F07F2E"></span><span style="flex:.3;background:#E2464C"></span><span style="flex:.1;background:#9A5BE0"></span>
@@ -1153,7 +1157,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.15';
+const APP_VERSION = '2.16';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1256,7 +1260,7 @@ const S = {
 const R = {
   state: 'idle', wk: null, mode: 'erg', ergW: 120, intensity: 100, offset: 0, grade: 0, gear: 6,
   ms: 0, sec: 0, lastTick: performance.now(), data: null, start: 0, dist: 0, stepIdx: -1,
-  sent: null, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null
+  sent: null, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null
 };
 
 /* ---------- Allenamenti pronti ---------- */
@@ -1743,7 +1747,7 @@ function cadPanel(el) {
   el.innerHTML = `<div class="pz"><span>Adesso</span><em id="cNow">${esc(nowText())}</em></div>
     <p class="muted">Il rullo D100 non misura la cadenza. Con la Zwift Cog però c’è un solo pignone, quindi la velocità del rullo segue le pedalate: l’app la ricava da lì. Per un valore esatto collega un sensore di cadenza.</p>
     <label class="switch"><input type="checkbox" id="cEst" ${P.cadEst ? 'checked' : ''}> Stima la cadenza dalla velocità del rullo</label>
-    <div class="form"><label class="fld wide"><span>Denti della corona usata sul rullo</span><input id="cRing" type="number" inputmode="numeric" value="${esc(P.cadRing)}"><span class="hint muted">Piccola: di solito 34. Grande: 50.</span></label></div>
+    <div class="form"><label class="fld wide"><span>Denti della corona usata sul rullo</span><input id="cRing" type="number" inputmode="numeric" value="${esc(P.cadRing)}"><span class="hint muted">Piccola 34, grande 50. Se cambi corona, cambia anche questo numero e rifai la taratura.</span></label></div>
     <p class="muted">${P.cadK ? `Tarata: ${fmt(P.cadK, 2)} rpm ogni km/h.` : 'Non ancora tarata: il valore viene dalla corona. Con la taratura diventa più preciso.'}</p>
     <div class="row"><button class="btn" id="cCal">Tara in 30 secondi</button>${P.cadK ? '<button class="btn subtle" id="cCalOff">Togli la taratura</button>' : ''}</div>
     <div id="cCalBox"></div>
@@ -1832,16 +1836,34 @@ function targetW() {
   }
   return clamp(R.ergW, 0, maxW());
 }
+// pendenza massima che il rullo riesce a simulare: il Van Rysel D100 arriva al 6% (etichetta sul rullo)
+const trainerMaxGrade = () => /vanrysel|van rysel|d100/i.test((S.trainer && S.trainer.name) || '') ? 6 : 20;
 const simGrade = () => Math.round(clamp(R.grade + (R.gear - 6) * 0.8, -10, 20) * 10) / 10;
 const ergActive = () => R.mode === 'erg' && !inFree() && !(R.wk && R.state === 'idle') && !(R.rampFtp != null);
 // test a rampa in corso (non ancora finito): niente correzioni manuali, niente salti
 const rampLive = () => !!(R.wk && R.wk.rampTest && R.state !== 'idle' && R.rampFtp == null);
 
+// Watt mandati al rullo in ERG. Il D100 frena in base alla velocità del volano: se la pedalata si ferma
+// con l'obiettivo pieno, alla ripartenza dà un colpo (nel test del 21/12: 287 W con obiettivo 200).
+// Quindi: in pausa e con la protezione attiva i watt scendono, poi risalgono in RESUME_S secondi.
+const RESUME_S = 8, PAUSE_W = 50;
+function ergCmd() {
+  const tw = targetW();
+  if (tw == null) return null;
+  if (R.state === 'paused') return Math.min(tw, PAUSE_W);
+  if (R.rescue) return Math.max(50, tw * 0.5);
+  if (R.resume) {
+    const k = (R.sec - R.resume.at) / RESUME_S;
+    if (k >= 1 || R.resume.from >= tw) { R.resume = null; return tw; }
+    return R.resume.from + (tw - R.resume.from) * Math.max(0, k);
+  }
+  return tw;
+}
 function applyControl() {
   const t = S.trainer;
   if (!t || !t.canControl || S.trainerState !== 'on') return;
   let want;
-  if (ergActive()) { let w = targetW(); if (R.rescue) w = Math.max(50, w * 0.5); want = { k: 'p', v: Math.round(w) }; }
+  if (ergActive()) want = { k: 'p', v: Math.round(ergCmd() || 0) };
   else want = { k: 's', v: simGrade() };
   const s = R.sent;
   if (s && s.k === want.k && Math.abs(s.v - want.v) < (want.k === 'p' ? 1 : 0.05)) return;
@@ -1874,7 +1896,7 @@ function startRide() {
       { onMount: (el, close) => { el.querySelector('#c1').onclick = () => { close(); connectTrainer(); }; el.querySelector('#c2').onclick = () => { close(); connectDemo(); }; } });
     return;
   }
-  Object.assign(R, { state: 'running', ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: { out: 0, inz: 0, reached: false, wasOut: false, lastTrack: -99, lastCheer: -99, n: 0 }, track: null,
+  Object.assign(R, { state: 'running', ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: { out: 0, inz: 0, reached: false, wasOut: false, lastTrack: -99, lastCheer: -99, n: 0 }, track: null,
     data: { t: [], p: [], c: [], h: [], v: [], d: [], g: [], st: [] } });
   R.lastTick = performance.now();
   R.gapWarned = false;
@@ -1905,7 +1927,9 @@ function pauseRide(quiet) { if (R.state === 'running') { if (quiet !== true) { a
 function resumeRide() {
   if (R.state === 'paused') {
     if (R.pauseT) { R.events && R.events.push({ at: R.sec, k: 'resume', dur: Math.round((Date.now() - R.pauseT) / 1000) }); R.pauseT = 0; }
-    R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); say('Si riparte.', 'high'); renderRide(true);
+    R.state = 'running'; R.lastTick = performance.now(); unlockAudio(); say('Si riparte.', 'high');
+    if (ergActive() && !R.rescue) { const tw = targetW(); if (tw != null && tw > PAUSE_W) R.resume = { from: PAUSE_W, at: R.sec }; }
+    renderRide(true);
   }
 }
 function skipStep() {
@@ -2053,6 +2077,8 @@ function coachCues(step, loc, p, c, hasCad) {
     if (nx) say(`Tra dieci secondi. ${nx.label}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
   }
   R.track = null;
+  // con la protezione attiva o durante la risalita i watt sono abbassati apposta: niente «spingi»
+  if (erg && (R.rescue || R.resume)) return;
   if (!step.free && tg > 0 && step.d >= 30 && loc.tIn >= (erg ? 12 : 8)) {
     const D = R.data, recent = D.p.slice(-6);
     const st = Core.powerStatus(recent, tg);
@@ -2131,21 +2157,34 @@ function onSecond() {
   }
   // test a rampa: fine automatica quando la cadenza crolla
   if (R.wk && R.wk.rampTest && loc && loc.i > 0 && R.rampFtp == null) {
-    const rt = targetW() || 0;
+    const rt = ergCmd() || 0;   // con la protezione attiva conta il comando ridotto, non il gradino
     const failing = hasCad ? c < RAMP.cadMin : (rt > 0 && p < rt * 0.6);
     R.rampLow = failing ? R.rampLow + 1 : 0;
     if (R.rampLow >= RAMP.failSec) endRampTest();
   }
-  // protezione "spirale" ERG: se la cadenza crolla, dimezza i watt finché riparte
-  if (ergActive() && !(R.wk && R.wk.rampTest) && R.state === 'running') {
-    const tw = targetW() || 0;
+  // protezione ERG: watt dimezzati se la pedalata si ferma o la cadenza crolla, poi risalita graduale.
+  // «Ferma»: cadenza (anche stimata) sotto 40 e watt sotto il 75% del comando per 2 s. Con i watt al comando
+  // non scatta: le ripetute di forza a 40-50 rpm restano possibili. Nel test a rampa vale solo «ferma».
+  if (ergActive() && R.state === 'running' && R.rampFtp == null) {
+    const tw = targetW() || 0, ramp = !!(R.wk && R.wk.rampTest), cmd = ergCmd() || 0, ce = cn.v;
     if (!R.rescue) {
-      const struggling = hasCad ? c < 45 : p < tw * 0.4;
-      R.lowCad = (struggling && tw >= 90 && ok) ? R.lowCad + 1 : 0;
-      if (R.lowCad >= 4) { logEvent('allenamento', 'protezione ERG attivata'); addEvent('rescue', { on: true }); R.rescue = true; R.highCad = 0; R.banner = { text: hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn' }; }
+      const stop = ce != null && ce < 40 && p < cmd * 0.75;
+      const slow = !ramp && (hasCad ? c < 45 : (ce == null && p < tw * 0.4));
+      const why = stop ? 'stop' : slow ? 'slow' : null;
+      R.lowCad = (why && tw >= 90 && ok) ? R.lowCad + 1 : 0;
+      if (R.lowCad >= (why === 'stop' ? 2 : 4)) {
+        logEvent('allenamento', `protezione ERG attivata (${why === 'stop' ? 'pedalata ferma' : 'cadenza bassa'})`); addEvent('rescue', { on: true });
+        Object.assign(R, { rescue: true, rescueWhy: why, resume: null, highCad: 0 });
+        R.banner = { text: why === 'stop' ? 'Pedalata ferma: resistenza abbassata. Riparti con calma: i watt tornano all’obiettivo in pochi secondi.' : hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn' };
+      }
     } else {
-      R.highCad = (hasCad ? c >= 70 : p >= Math.max(50, tw * 0.5) * 0.85) ? R.highCad + 1 : 0;
-      if (R.highCad >= 3) { addEvent('rescue', { on: false }); R.rescue = false; R.lowCad = 0; R.banner = null; toast('Watt obiettivo ripristinati'); }
+      const back = R.rescueWhy === 'stop' ? (ce != null && ce >= 50) : (hasCad ? c >= 70 : p >= Math.max(50, tw * 0.5) * 0.85);
+      R.highCad = back ? R.highCad + 1 : 0;
+      if (R.highCad >= (R.rescueWhy === 'stop' ? 2 : 3)) {
+        addEvent('rescue', { on: false });
+        Object.assign(R, { rescue: false, rescueWhy: null, lowCad: 0, banner: null, resume: { from: Math.max(50, tw * 0.5), at: R.sec } });
+        toast('Si torna all’obiettivo in pochi secondi');
+      }
     }
   }
   if (R.sec % 15 === 0) autosave();
@@ -2298,7 +2337,7 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, banner: null, wkDone: false, rampFtp: null, rampBest: null, rampOk: false, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
+  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, banner: null, wkDone: false, rampFtp: null, rampBest: null, rampOk: false, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
@@ -2510,14 +2549,20 @@ function renderRide(full) {
   const erg = ergActive();
   if (R.wk && R.state === 'idle') $('tgtLine').innerHTML = `Primo blocco <b>${R.wk.steps[0].free ? 'libero' : Math.round(Core.stepTarget(R.wk.steps[0], 0, ftp)) + ' W'}</b>`;
   else if (R.rampFtp != null) $('tgtLine').innerHTML = R.rampFtp ? `FTP stimata <b>${R.rampFtp} W</b>` : 'Test finito';
-  else if (erg) $('tgtLine').innerHTML = `Obiettivo <b>${Math.round(R.rescue ? Math.max(50, tg * 0.5) : tg)} W</b>${R.wk && R.intensity !== 100 ? ` <span class="pill">${R.intensity}%</span>` : ''}${R.offset ? ` <span class="pill">${R.offset > 0 ? '+' : ''}${R.offset} W</span>` : ''}`;
+  else if (erg) $('tgtLine').innerHTML = `Obiettivo <b>${Math.round(ergCmd() ?? tg)} W</b>${R.wk && R.intensity !== 100 ? ` <span class="pill">${R.intensity}%</span>` : ''}${R.offset ? ` <span class="pill">${R.offset > 0 ? '+' : ''}${R.offset} W</span>` : ''}`;
   else if (R.wk && tg != null) $('tgtLine').innerHTML = `Obiettivo <b>${Math.round(tg)} W</b> <span class="pill">ERG spento</span>`;
-  else $('tgtLine').innerHTML = `Pendenza <b>${fmt(simGrade(), 1)}%</b> <span class="pill">marcia ${R.gear}</span>`;
+  else $('tgtLine').innerHTML = `Pendenza <b>${fmt(simGrade(), 1)}%</b> <span class="pill">marcia ${R.gear}</span>${simGrade() > trainerMaxGrade() ? ` <span class="pill warn">il rullo arriva al ${trainerMaxGrade()}%</span>` : ''}`;
   // segnale «in zona»
   const tr = R.state === 'running' ? R.track : null;
   if (tr && (erg || (R.wk && tg != null))) {
     $('tgtLine').innerHTML += ` <span class="pill trk" data-s="${tr.state}">${trackLabel(tr)}</span>`;
   }
+  // in ERG i watt li tiene il rullo: lo diciamo, e la cadenza (l'unica cosa che conta per chi pedala) va in risalto
+  const live = R.state === 'running' || R.state === 'paused';
+  const ergNote = !erg || !live || R.rampFtp != null || R.rescue ? '' : R.state === 'paused' ? 'In pausa: resistenza al minimo. Alla ripresa i watt risalgono piano.'
+    : R.resume ? 'Si torna all’obiettivo in pochi secondi.' : 'ERG: i watt li tiene il rullo, tu tieni la cadenza.';
+  $('ergNote').textContent = ergNote; $('ergNote').hidden = !ergNote;
+  $('mCadBox').classList.toggle('key', erg && live);
   // nastro zone
   const top = 1.6;
   $('marker').style.left = pw == null ? '-20px' : `calc(${clamp(pw / ftp / top, 0, 1) * 100}% - 1px)`;
@@ -2648,7 +2693,7 @@ const Mini = (() => {
     let t;
     if (R.wk && st === 'idle') t = 'Pronto: avvia dalla schermata grande';
     else if (R.rampFtp != null) t = R.rampFtp ? `FTP stimata ${R.rampFtp} W` : 'Test finito';
-    else if (erg) t = `Obiettivo ${Math.round(R.rescue ? Math.max(50, tg * 0.5) : tg)} W`;
+    else if (erg) t = `Obiettivo ${Math.round(ergCmd() ?? tg)} W`;
     else if (R.wk && tg != null) t = `Obiettivo ${Math.round(tg)} W`;
     else t = `Pendenza ${fmt(simGrade(), 1)}%`;
     f.tgt.textContent = t;
@@ -3686,10 +3731,29 @@ function desktopSetup() {
   }, 800);
 }
 
+// Chrome su Android con «Sito desktop» attivo: si presenta come Linux, la pagina è larga 980 px
+// e l'app si vede impaginata da computer, piccola e tagliata a destra (visto nel registro del 21/12).
+const desktopModeOnPhone = () => /X11; Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 0 &&
+  Math.min(screen.width, screen.height) < 700 && innerWidth > screen.width * 1.3;
+function desktopModeHint() {
+  if (!desktopModeOnPhone() || store.get('dmHint', 0) > Date.now() - 7 * 864e5) return;
+  logEvent('app', `Chrome in modalità Sito desktop (finestra ${innerWidth} px, schermo ${screen.width} px)`);
+  const t = setInterval(() => {
+    if (document.querySelector('.welcome')) return;
+    clearInterval(t);
+    sheet(`<h2>Togli «Sito desktop»</h2><p>Chrome sta mostrando la versione per computer: l’app si vede piccola e tagliata.</p>
+      <ol class="steps"><li>In Chrome tocca <b>⋮</b> in alto a destra e togli la spunta a <b>«Sito desktop»</b>.</li>
+      <li>Se usi l’app installata: Chrome › <b>Impostazioni › Impostazioni sito › Sito desktop</b> › disattiva, poi riapri l’app.</li></ol>
+      <div class="row"><button class="btn primary" id="dmOk">Ho capito</button></div>`,
+      { onMount: (el, close) => { el.querySelector('#dmOk').onclick = () => { store.set('dmHint', Date.now()); close(); }; } });
+  }, 800);
+}
+
 /* ---------- Avvio ---------- */
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
   registerSW(); bindKeys(); migrateSessions();
+  desktopModeHint();
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); };
   $('wkNew').onclick = () => builder(null);
   $('wkImport').onclick = importSheet;
