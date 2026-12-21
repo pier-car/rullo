@@ -69,6 +69,9 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .power small{font:600 20px var(--num);color:var(--ink2);margin-left:4px;letter-spacing:0}
 .tgt{font:500 21px/1.3 var(--num);color:var(--ink2);margin-top:6px}
 .tgt b{color:var(--ink);font-weight:700;font-size:26px}
+.ergnote{font:500 14px/1.35 var(--font);color:var(--ink2);margin-top:4px}
+.m.key{box-shadow:inset 0 0 0 2px var(--primary)}
+.pill.warn{background:var(--warn);color:#111}
 .pill.trk{background:var(--surface2);border:1px solid var(--line,transparent)}.pill.trk[data-s="ok"]{background:var(--ok);color:#fff}.pill.trk[data-s="low"],.pill.trk[data-s="high"]{background:var(--warn);color:#111}
 .pill{display:inline-block;font:600 14px/1 var(--font);background:var(--surface2);color:var(--ink);border-radius:999px;padding:4px 8px;vertical-align:3px}
 .ribbon{position:relative;display:flex;height:9px;margin:12px 2px 4px;border-radius:5px;overflow:visible}
@@ -409,6 +412,7 @@ body.mini-doc{margin:0;overflow:hidden}
   <div class="hero" id="hero">
     <div class="power" aria-live="off"><span id="pw">–</span><small>W</small></div>
     <div class="tgt" id="tgtLine"></div>
+    <div class="ergnote" id="ergNote" hidden></div>
     <div class="bday" id="bday" hidden aria-label="Gelati di compleanno"></div>
     <div class="ribbon" aria-hidden="true">
       <span style="flex:.55;background:#8C97A8"></span><span style="flex:.2;background:#3B82F6"></span><span style="flex:.15;background:#22A86B"></span><span style="flex:.15;background:#E9B32A"></span><span style="flex:.15;background:#F07F2E"></span><span style="flex:.3;background:#E2464C"></span><span style="flex:.1;background:#9A5BE0"></span>
