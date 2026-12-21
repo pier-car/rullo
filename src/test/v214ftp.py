@@ -15,7 +15,7 @@ async def main():
         pg = await ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto('http://localhost:8765/index.html'); await pg.wait_for_timeout(500)
         await pg.evaluate("""document.querySelectorAll('.welcome,.guide').forEach(e=>e.remove()); store.set('welcomed',true); store.set('connectedOnce',true);
-          S.profile.name='Alice'; S.profile.ftp=205; S.profile.weight=58; S.profile.hrWarnOff=false; store.set('hrOnce', true); store.set('profile', S.profile)""")
+          S.profile.name='Alice'; S.profile.ftp=205; S.profile.weight=58; S.profile.cadRing=34; S.profile.hrWarnOff=false; store.set('hrOnce', true); store.set('profile', S.profile)""")
 
         # --- programma del test
         st = await pg.evaluate("Core.expand(findWorkout('p-ramp').blocks).map(s => [s.d, Math.round(s.a), Math.round(s.b ?? s.a)])")

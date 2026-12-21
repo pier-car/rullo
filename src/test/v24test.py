@@ -86,7 +86,7 @@ async def main():
         # --- rullo senza cadenza: stima dalla velocità
         await pg.click('#devTrainer'); await pg.wait_for_timeout(1500)
         cad = await pg.inner_text('#mCad'); lbl = await pg.inner_text('#mCadL')
-        exp = round(28 * await pg.evaluate("Core.cadFactor(34)"))
+        exp = round(28 * await pg.evaluate("Core.cadFactor(50)"))
         ok('rpm stimati a 28 km/h', cad == str(exp) and lbl == 'rpm stimati', (cad, lbl, exp))
         await pg.click('#bStart'); await pg.wait_for_timeout(300)
         await pg.evaluate("const N=200;" + FF)
@@ -94,7 +94,7 @@ async def main():
         ok('cadenza stimata registrata', all(v == exp for v in rec), rec)
         ok('protezione ERG non scatta con la cadenza stimata', await pg.evaluate("R.rescue") is False)
         lg = await pg.evaluate("LOG.join('\\n')")
-        ok('registro: fonte della cadenza', 'stimata dalla velocità del rullo (corona 34' in lg)
+        ok('registro: fonte della cadenza', 'stimata dalla velocità del rullo (corona 50' in lg)
         await pg.click('#bEnd'); await pg.wait_for_timeout(200); await pg.click('#f1'); await pg.wait_for_timeout(900)
         st = await pg.inner_text('.sheet .stats')
         ok('scheda: rpm medi (stimati)', 'rpm medi (stimati)' in st)
@@ -104,11 +104,11 @@ async def main():
         ok('cadenza nel riepilogo', abs(s['avgC'] - exp) < 1, s['avgC'])
         await pg.evaluate("document.querySelectorAll('.sheet-wrap').forEach(e=>e.remove())")
 
-        # --- corona grande: cambia il fattore
+        # --- corona piccola: cambia il fattore (dalla 2.16 il valore iniziale è 50)
         await pg.click('#mCadBox'); await pg.wait_for_timeout(300)
-        await pg.fill('#cRing', '50'); await pg.dispatch_event('#cRing', 'change'); await pg.wait_for_timeout(1200)
-        cad50 = await pg.inner_text('#mCad'); exp50 = round(28 * await pg.evaluate("Core.cadFactor(50)"))
-        ok('corona 50: stima più bassa', cad50 == str(exp50), (cad50, exp50))
+        await pg.fill('#cRing', '34'); await pg.dispatch_event('#cRing', 'change'); await pg.wait_for_timeout(1200)
+        cad50 = await pg.inner_text('#mCad'); exp50 = round(28 * await pg.evaluate("Core.cadFactor(34)"))
+        ok('corona 34: stima più alta', cad50 == str(exp50), (cad50, exp50))
 
         # --- taratura: 45 giri in 30 s a 28 km/h => 90 rpm
         await pg.click('#cCal'); await pg.wait_for_timeout(200); await pg.click('#cGo')

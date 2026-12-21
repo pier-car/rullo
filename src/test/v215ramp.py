@@ -29,8 +29,8 @@ async def main():
         pg = await ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto('http://localhost:8765/index.html'); await pg.wait_for_timeout(500)
         await pg.evaluate("""document.querySelectorAll('.welcome,.guide').forEach(e=>e.remove()); store.set('welcomed',true); store.set('connectedOnce',true);
-          S.profile.name='Alice'; S.profile.ftp=150; S.profile.weight=58; S.profile.hrWarnOff=true; store.set('profile', S.profile)""")
-        ok('versione 2.15', await pg.evaluate("APP_VERSION") == '2.15')
+          S.profile.name='Alice'; S.profile.ftp=150; S.profile.weight=58; S.profile.cadRing=34; S.profile.hrWarnOff=true; store.set('profile', S.profile)""")
+        ok('versione 2.15 o successiva', float(await pg.evaluate("APP_VERSION")) >= 2.15)
 
         # --- rullo che non manda la cadenza: stimata dalla velocità
         await pg.evaluate("""connectDemo(); S.trainer.tick = function(){ this.cb.data({ power: Math.round(R.sent && R.sent.k==='p' ? R.sent.v : 80), speed: window.__spd || 29 }); }; 0""")

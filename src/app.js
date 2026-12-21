@@ -29,7 +29,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.15';
+const APP_VERSION = '2.16';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -122,7 +122,16 @@ async function migrateSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 50, cadK: null, cadFix: 1 };
+// 2.16: sul rullo la catena sta sulla 50 (pignone Zwift Cog da 14). Prima il valore iniziale era 34:
+// i profili rimasti a 34 e mai tarati passano a 50, una volta sola (cadFix). Una taratura non si tocca.
+function fixCadRing(sp) {
+  if (!sp || sp.cadFix) return { p: sp, moved: false };
+  const moved = (sp.cadRing == null || sp.cadRing === 34) && !(sp.cadK > 0);
+  return { p: Object.assign({}, sp, moved ? { cadRing: 50 } : {}, { cadFix: 1 }), moved };
+}
+const CAD_FIX = fixCadRing(store.get('profile', null));
+if (CAD_FIX.p) store.set('profile', CAD_FIX.p);
 const S = {
   profile: Object.assign({}, DEFAULT_PROFILE, store.get('profile', {})),
   custom: store.get('workouts', []),
@@ -458,7 +467,7 @@ const cadCb = {
 /* ---------- Cadenza: sensore, rullo o stima dalla velocità ---------- */
 // Il Van Rysel D100 non misura la cadenza. Con la Zwift Cog (un solo pignone) la velocità del volano
 // segue le pedalate con un rapporto fisso: la cadenza si stima da lì, e si può tarare contando le pedalate.
-const cadK = () => S.profile.cadK > 0 ? S.profile.cadK : Core.cadFactor(S.profile.cadRing || 34);
+const cadK = () => S.profile.cadK > 0 ? S.profile.cadK : Core.cadFactor(S.profile.cadRing || 50);
 function cadNow() {
   const L = S.live, now = performance.now();
   if (L.sensorCad != null && now - L.lastSensor < 3000) return { v: L.sensorCad, src: 'sensor' };
@@ -619,7 +628,7 @@ function cadPanel(el) {
   el.innerHTML = `<div class="pz"><span>Adesso</span><em id="cNow">${esc(nowText())}</em></div>
     <p class="muted">Il rullo D100 non misura la cadenza. Con la Zwift Cog però c’è un solo pignone, quindi la velocità del rullo segue le pedalate: l’app la ricava da lì. Per un valore esatto collega un sensore di cadenza.</p>
     <label class="switch"><input type="checkbox" id="cEst" ${P.cadEst ? 'checked' : ''}> Stima la cadenza dalla velocità del rullo</label>
-    <div class="form"><label class="fld wide"><span>Denti della corona usata sul rullo</span><input id="cRing" type="number" inputmode="numeric" value="${esc(P.cadRing)}"><span class="hint muted">Piccola: di solito 34. Grande: 50.</span></label></div>
+    <div class="form"><label class="fld wide"><span>Denti della corona usata sul rullo</span><input id="cRing" type="number" inputmode="numeric" value="${esc(P.cadRing)}"><span class="hint muted">Sul rullo la catena sta sulla grande: 50. La piccola è 34.</span></label></div>
     <p class="muted">${P.cadK ? `Tarata: ${fmt(P.cadK, 2)} rpm ogni km/h.` : 'Non ancora tarata: il valore viene dalla corona. Con la taratura diventa più preciso.'}</p>
     <div class="row"><button class="btn" id="cCal">Tara in 30 secondi</button>${P.cadK ? '<button class="btn subtle" id="cCalOff">Togli la taratura</button>' : ''}</div>
     <div id="cCalBox"></div>
@@ -2566,6 +2575,7 @@ function desktopSetup() {
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
   registerSW(); bindKeys(); migrateSessions();
+  if (CAD_FIX.moved) { logEvent('cadenza', 'corona portata da 34 a 50'); setTimeout(() => toast('Cadenza stimata corretta: ora usa la corona da 50, quella su cui gira la catena sul rullo.'), 1500); }
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); };
   $('wkNew').onclick = () => builder(null);
   $('wkImport').onclick = importSheet;
