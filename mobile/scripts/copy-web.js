@@ -5,6 +5,8 @@ fs.rmSync(www, { recursive: true, force: true });
 fs.mkdirSync(www, { recursive: true });
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 if (!/<head[^>]*>/i.test(html)) throw new Error('index.html senza <head>');
+// la regola di sicurezza della pagina web bloccherebbe gli script che il contenitore Android inserisce da sé: qui i file sono già dentro l'app
+html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n?/i, '');
 // il ponte nativo deve partire PRIMA dello script dell'app
 html = html.replace(/<head[^>]*>/i, (m) => `${m}\n<script src="native-shim.js"></script>`);
 fs.writeFileSync(path.join(www, 'index.html'), html);

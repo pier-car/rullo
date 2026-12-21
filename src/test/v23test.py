@@ -6,6 +6,7 @@ W = 'https://worker.test'
 src = open('../../index.html', encoding='utf-8').read()
 assert "const STRAVA = { workerUrl: '', clientId: '' };" in src
 open('../../index_t.html', 'w', encoding='utf-8').write(src.replace("const STRAVA = { workerUrl: '', clientId: '' };", f"const STRAVA = {{ workerUrl: '{W}', clientId: '12345' }};"))
+import subprocess, sys; subprocess.run([sys.executable, '../build.py', '--csp', '../../index_t.html'], check=True, stdout=subprocess.DEVNULL)   # la pagina ritoccata ha bisogno delle impronte nuove
 
 MOCK = r"""
 (() => {

@@ -2,6 +2,8 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="/*__CSP__*/">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -57,7 +59,12 @@ body.riding #v-ride{padding-bottom:14px}
 .dev[data-state="on"] i{background:var(--ok);border-color:var(--ok)}
 .dev[data-state="connecting"] i,.dev[data-state="reconnecting"] i{background:var(--warn);border-color:var(--warn);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.25}}
-.clock{margin-left:auto;font:600 30px/1 var(--num);font-variant-numeric:tabular-nums}
+.dev span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dev{min-width:0}
+.voice-btn{flex:none;padding:0;width:38px;justify-content:center}
+.voice-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.voice-btn .no,.voice-btn[aria-pressed="false"] .on{display:none}
+.voice-btn[aria-pressed="false"]{color:var(--ink2)}.voice-btn[aria-pressed="false"] .no{display:inline}
+.clock{flex:none;margin-left:auto;font:600 30px/1 var(--num);font-variant-numeric:tabular-nums}
 .banner{border-radius:12px;padding:10px 12px;font-weight:500;background:var(--surface);border-left:4px solid var(--ok)}
 .banner[data-kind="warn"]{border-left-color:var(--warn)}
 a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
@@ -217,7 +224,10 @@ label.file input{position:absolute;inset:0;opacity:0}
 .sheet h2{padding-right:44px}
 #toast{position:fixed;left:50%;bottom:calc(var(--tabh) + 18px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-weight:500;max-width:min(92vw,520px);z-index:60;transition:.25s}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px}
+#toast button{flex:none;background:none;border:1px solid currentColor;color:inherit;border-radius:9px;padding:7px 14px;font:600 15px var(--font);min-height:40px}
 body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+body.riding #toast.act{bottom:calc(84px + env(safe-area-inset-bottom,0px));width:max-content}   /* non copre Pausa, Salta e Termina */
 
 /* ---------- Report per il coach (foglio chiaro, anche a schermo; A4 in stampa) ---------- */
 .rp-bar h2{margin-bottom:6px}
@@ -406,6 +416,7 @@ body.mini-doc{margin:0;overflow:hidden}
     <button class="dev" id="devTrainer" data-state="off"><i></i><span>Collega rullo</span></button>
     <button class="dev" id="devHr" data-state="off"><i></i><span>Collega cardio</span></button>
     <button class="dev mini-btn" id="bMini" hidden title="Allenamento in una finestrella sopra le altre (per guardare un film)"><span>Mini</span></button>
+    <button class="dev voice-btn" id="bVoice" aria-label="Voce" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     <div class="clock" id="clock" aria-label="Tempo">0:00</div>
   </header>
   <div class="banner" id="banner" hidden role="status"></div>
@@ -449,7 +460,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <button class="btn big" id="bSkip" hidden>Salta</button>
       <button class="btn big danger" id="bEnd" hidden>Termina</button>
     </div>
-    <p class="keys"><kbd>Spazio</kbd> avvia e mette in pausa, <kbd>↑</kbd> <kbd>↓</kbd> regolano watt o pendenza</p>
+    <p class="keys"><kbd>Spazio</kbd> avvia e mette in pausa, <kbd>↑</kbd> <kbd>↓</kbd> regolano watt o pendenza, <kbd>M</kbd> voce</p>
   </div>
 </section>
 

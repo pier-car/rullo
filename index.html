@@ -2,6 +2,8 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-DbtnFj1nSyt8/yM5jevBm/Q2FzwrbZv1M4opKzQn1IU=' 'sha256-SCg+01AoS2a1SVe8nI4O3qsbWXy4vAKnE4tGHTcL2fE='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -57,7 +59,12 @@ body.riding #v-ride{padding-bottom:14px}
 .dev[data-state="on"] i{background:var(--ok);border-color:var(--ok)}
 .dev[data-state="connecting"] i,.dev[data-state="reconnecting"] i{background:var(--warn);border-color:var(--warn);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.25}}
-.clock{margin-left:auto;font:600 30px/1 var(--num);font-variant-numeric:tabular-nums}
+.dev span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dev{min-width:0}
+.voice-btn{flex:none;padding:0;width:38px;justify-content:center}
+.voice-btn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.voice-btn .no,.voice-btn[aria-pressed="false"] .on{display:none}
+.voice-btn[aria-pressed="false"]{color:var(--ink2)}.voice-btn[aria-pressed="false"] .no{display:inline}
+.clock{flex:none;margin-left:auto;font:600 30px/1 var(--num);font-variant-numeric:tabular-nums}
 .banner{border-radius:12px;padding:10px 12px;font-weight:500;background:var(--surface);border-left:4px solid var(--ok)}
 .banner[data-kind="warn"]{border-left-color:var(--warn)}
 a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
@@ -217,7 +224,10 @@ label.file input{position:absolute;inset:0;opacity:0}
 .sheet h2{padding-right:44px}
 #toast{position:fixed;left:50%;bottom:calc(var(--tabh) + 18px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:12px;font-weight:500;max-width:min(92vw,520px);z-index:60;transition:.25s}
 #toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px}
+#toast button{flex:none;background:none;border:1px solid currentColor;color:inherit;border-radius:9px;padding:7px 14px;font:600 15px var(--font);min-height:40px}
 body.riding #toast{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+body.riding #toast.act{bottom:calc(84px + env(safe-area-inset-bottom,0px));width:max-content}   /* non copre Pausa, Salta e Termina */
 
 /* ---------- Report per il coach (foglio chiaro, anche a schermo; A4 in stampa) ---------- */
 .rp-bar h2{margin-bottom:6px}
@@ -406,6 +416,7 @@ body.mini-doc{margin:0;overflow:hidden}
     <button class="dev" id="devTrainer" data-state="off"><i></i><span>Collega rullo</span></button>
     <button class="dev" id="devHr" data-state="off"><i></i><span>Collega cardio</span></button>
     <button class="dev mini-btn" id="bMini" hidden title="Allenamento in una finestrella sopra le altre (per guardare un film)"><span>Mini</span></button>
+    <button class="dev voice-btn" id="bVoice" aria-label="Voce" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
     <div class="clock" id="clock" aria-label="Tempo">0:00</div>
   </header>
   <div class="banner" id="banner" hidden role="status"></div>
@@ -449,7 +460,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <button class="btn big" id="bSkip" hidden>Salta</button>
       <button class="btn big danger" id="bEnd" hidden>Termina</button>
     </div>
-    <p class="keys"><kbd>Spazio</kbd> avvia e mette in pausa, <kbd>↑</kbd> <kbd>↓</kbd> regolano watt o pendenza</p>
+    <p class="keys"><kbd>Spazio</kbd> avvia e mette in pausa, <kbd>↑</kbd> <kbd>↓</kbd> regolano watt o pendenza, <kbd>M</kbd> voce</p>
   </div>
 </section>
 
@@ -754,8 +765,16 @@ const Core = (() => {
 
   const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : null; };
 
+  // nei file .zwo i caratteri speciali del nome sono codificati (&amp; → &)
+  const unxml = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+    e = e.toLowerCase();
+    if (e[0] !== '#') return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[e];
+    const c = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return c >= 32 && c <= 0x10FFFF ? String.fromCodePoint(c) : '';
+  });
+
   function parseZwo(text) {
-    const name = (text.match(/<name>([\s\S]*?)<\/name>/i) || [])[1];
+    const name = unxml((text.match(/<name>([\s\S]*?)<\/name>/i) || [])[1]);
     const body = (text.match(/<workout>([\s\S]*?)<\/workout>/i) || [, text])[1];
     const re = /<(Warmup|Cooldown|SteadyState|SolidState|Ramp|IntervalsT|FreeRide|Freeride|MaxEffort)\b([^>]*?)\/?>/gi;
     const blocks = [];
@@ -768,7 +787,9 @@ const Core = (() => {
       const cl = num(at.cadencelow), ch = num(at.cadencehigh);
       const cad = num(at.cadence) || (cl && ch ? Math.round((cl + ch) / 2) : cl || ch) || null;
       if (tag === 'warmup' || tag === 'cooldown' || tag === 'ramp') {
-        blocks.push({ t: 'ramp', d, p0: num(at.powerlow) ?? 0.5, p1: num(at.powerhigh) ?? 0.5, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
+        let p0 = num(at.powerlow) ?? 0.5, p1 = num(at.powerhigh) ?? 0.5;
+        if (tag === 'cooldown' && p1 > p0) [p0, p1] = [p1, p0];     // alcuni programmi scrivono i due valori invertiti: un defaticamento scende sempre
+        blocks.push({ t: 'ramp', d, p0, p1, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
       } else if (tag === 'steadystate' || tag === 'solidstate') {
         blocks.push({ t: 'steady', d, p: num(at.power) ?? num(at.powerlow) ?? 0.6, cad });
       } else if (tag === 'intervalst') {
@@ -817,13 +838,95 @@ const Core = (() => {
     const t = text.trim();
     let w;
     if (f.endsWith('.json') || t.startsWith('{')) {
-      const o = JSON.parse(t);
-      if (!Array.isArray(o.blocks)) throw new Error('JSON senza "blocks".');
+      let o; try { o = JSON.parse(t); } catch (e) { throw new Error('il file è rovinato o non è un allenamento.'); }
+      if (!o || !Array.isArray(o.blocks)) throw new Error('JSON senza "blocks".');
       w = { name: o.name || '', blocks: o.blocks };
     } else if (f.endsWith('.zwo') || /<workout_file|<workout>/i.test(t)) w = parseZwo(t);
     else w = parseErgMrc(t);
     w.name = w.name || nameFromFile(filename) || 'Allenamento del coach';
-    return w;
+    return cleanWorkout(w);
+  }
+
+  /* ---------- Controllo dei dati che arrivano da fuori (file del coach, backup) ----------
+     Si tengono solo i campi previsti, del tipo previsto e con valori possibili. */
+  const inRange = (v, a, b) => typeof v === 'number' && isFinite(v) && v >= a && v <= b;
+  const text = (v, n) => typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, n) : '';
+  const okId = v => typeof v === 'string' && /^[\w-]{1,60}$/.test(v);
+  const MAX_HOURS = 12;
+
+  function cleanWorkout(w) {
+    if (!w || !Array.isArray(w.blocks) || !w.blocks.length) throw new Error('nel file non ci sono blocchi.');
+    if (w.blocks.length > 1000) throw new Error('il file ha troppi blocchi.');
+    const abs = w.blocks.some(b => b && (b.abs || ['p', 'p0', 'p1', 'p2'].some(k => num(b[k]) > 4)));
+    let total = 0;
+    const blocks = w.blocks.map((b, i) => {
+      if (!b || !['steady', 'ramp', 'int', 'free'].includes(b.t)) throw new Error(`il blocco ${i + 1} non è valido.`);
+      const bad = () => { throw new Error(`il blocco ${i + 1} ha valori impossibili.`); };
+      const n = (k, lo, hi) => { const v = num(b[k]); return inRange(v, lo, hi) ? v : bad(); };
+      const pw = k => n(k, 0, abs ? 3000 : 4), cad = k => { const v = num(b[k]); return inRange(v, 20, 220) ? Math.round(v) : null; };
+      const o = { t: b.t };
+      if (b.t === 'int') {
+        Object.assign(o, { n: Math.round(n('n', 1, 200)), d1: n('d1', 1, 43200), p1: pw('p1'), d2: b.d2 == null ? 0 : n('d2', 0, 43200), p2: b.p2 == null ? (abs ? 0 : 0.5) : pw('p2'), cad1: cad('cad1'), cad2: cad('cad2') });
+        total += o.n * (o.d1 + o.d2);
+      } else {
+        o.d = n('d', 0, 43200); total += o.d;
+        if (b.t === 'ramp') Object.assign(o, { p0: pw('p0'), p1: pw('p1') }); else if (b.t === 'steady') o.p = pw('p');
+        if (b.t !== 'free') o.cad = cad('cad');
+      }
+      if (abs && b.t !== 'free') o.abs = true;
+      const l = text(b.label, 80).trim(); if (l) o.label = l;
+      return o;
+    }).filter(b => b.t === 'int' || b.d > 0);
+    if (!blocks.length) throw new Error('nel file non ci sono blocchi con una durata.');
+    if (total > MAX_HOURS * 3600) throw new Error(`durerebbe più di ${MAX_HOURS} ore: il file non sembra giusto.`);
+    return { ...(okId(w.id) ? { id: w.id } : {}), name: text(w.name, 120).trim() || 'Allenamento', ...(w.desc ? { desc: text(w.desc, 500) } : {}), blocks, ...(w.source === 'coach' ? { source: 'coach' } : {}) };
+  }
+
+  const PROFILE_RANGE = { ftp: [40, 600], weight: [30, 150], hrMax: [120, 230], voiceRate: [0.7, 1.3], cadRing: [20, 60], cadK: [1.2, 6] };
+  function cleanProfile(p, def) {
+    const out = Object.assign({}, def);
+    if (!p || typeof p !== 'object') return out;
+    for (const k of Object.keys(def)) {
+      if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
+      const v = p[k], r = PROFILE_RANGE[k];
+      if (r) { if (inRange(v, r[0], r[1])) out[k] = v; else if (v === null && def[k] === null) out[k] = null; }
+      else if (typeof def[k] === 'boolean') { if (typeof v === 'boolean') out[k] = v; }
+      else if (typeof v === 'string') out[k] = text(v, 500);
+    }
+    return out;
+  }
+
+  // null se la sessione non è utilizzabile
+  function cleanSession(s) {
+    if (!s || !okId(s.id) || !inRange(s.start, 1, 1e14) || !s.data || !Array.isArray(s.data.t) || !Array.isArray(s.data.p)) return null;
+    const n = Math.min(s.data.t.length, s.data.p.length);
+    if (!n || n > 200000) return null;
+    const col = (k, lo, hi) => { const a = Array.isArray(s.data[k]) ? s.data[k] : []; return Array.from({ length: n }, (_, i) => inRange(a[i], lo, hi) ? a[i] : null); };
+    const t = []; for (let i = 0; i < n; i++) { const v = s.data.t[i], prev = i ? t[i - 1] : -1; t.push(inRange(v, prev + 1, 1e7) ? v : prev + 1); }
+    const zero = a => a.map(v => v == null ? 0 : v);
+    const out = {
+      id: s.id, start: s.start, name: text(s.name, 200) || 'Allenamento', ftp: inRange(s.ftp, 20, 1000) ? s.ftp : null,
+      steps: Array.isArray(s.steps) && s.steps.length <= 5000 ? s.steps.map(x => ({ label: text(x && x.label, 80), d: inRange(x && x.d, 0, 1e6) ? x.d : 0, a: inRange(x && x.a, 0, 5000) ? x.a : null, b: inRange(x && x.b, 0, 5000) ? x.b : null, abs: !!(x && x.abs), free: !!(x && x.free) })) : null,
+      data: { t, p: zero(col('p', 0, 5000)), c: col('c', 0, 300), h: col('h', 0, 300), v: zero(col('v', 0, 200)), d: zero(col('d', 0, 1e8)), g: col('g', 0, 5000), st: col('st', -1, 5000) }
+    };
+    // i programmi vecchi non avevano i watt: in quel caso i campi a e b non ci devono essere
+    if (out.steps) out.steps.forEach(x => { if (x.a == null || x.b == null) { delete x.a; delete x.b; } });
+    if (Array.isArray(s.events)) out.events = s.events.slice(0, 2000).filter(e => e && typeof e.k === 'string' && inRange(e.at, 0, 1e7)).map(e => {
+      const o = { at: e.at, k: text(e.k, 20) };
+      if (typeof e.v === 'number' && isFinite(e.v)) o.v = e.v; else if (e.v === 'erg' || e.v === 'sim') o.v = e.v;
+      ['dur', 'step'].forEach(k => { if (inRange(e[k], 0, 1e7)) o[k] = e[k]; });
+      if (e.label != null) o.label = text(e.label, 80);
+      if (typeof e.on === 'boolean') o.on = e.on;
+      return o;
+    });
+    if (inRange(s.rampFtp, 1, 1000)) out.rampFtp = s.rampFtp;
+    if (inRange(s.rpe, 1, 10)) out.rpe = Math.round(s.rpe);
+    if (s.note) out.note = text(s.note, 600);
+    if (inRange(s.bday, 1, 31)) out.bday = s.bday;
+    if (s.cadEst) out.cadEst = true;
+    if (s.demo) out.demo = true;
+    if (s.coachSent && typeof s.coachSent === 'object' && inRange(s.coachSent.at, 1, 1e14)) out.coachSent = { via: text(s.coachSent.via, 20), at: s.coachSent.at };
+    return out;
   }
 
   /* ---------- Statistiche ---------- */
@@ -1095,6 +1198,15 @@ const Core = (() => {
     const m = Math.floor(s / 60), r = s % 60;
     return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
   }
+  // Le etichette scritte non sempre si leggono bene: «Ripetuta 1/4» → «Ripetuta 1 di 4», «3×10′» → «3 per 10 minuti».
+  function sayText(s) {
+    return String(s || '')
+      .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => `${a} ${+a <= +b ? 'di' : 'e'} ${b}`).replace(/(\d)\s*[x×]\s*(?=\d)/gi, '$1 per ')
+      .replace(/(\d)\s*[′']/g, '$1 minuti').replace(/(\d)\s*[″"]/g, '$1 secondi')
+      .replace(/(\d)\s*W\b/g, '$1 watt').replace(/(\d)\s*rpm\b/gi, '$1 pedalate al minuto')
+      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'VO2 max')
+      .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/_+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  }
   const CHEERS = ['Ottimo ritmo.', 'Stai andando bene, continua così.', 'Pedalata fluida: respira e rilassa le spalle.', 'Sei in controllo.', 'Bel lavoro, mantieni questo ritmo.', 'Molto bene, la costanza paga.'];
   const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, dai tutto.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
   // Voce italiana migliore tra quelle del telefono: se l'utente ne ha scelta una, quella; altrimenti la più naturale (premium/enhanced/neural, poi locale).
@@ -1118,7 +1230,7 @@ const Core = (() => {
   const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
-  return { UUID, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();
@@ -1157,7 +1269,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.16';
+const APP_VERSION = '2.17';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1175,13 +1287,17 @@ function fmtMin(s) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}′` : `${m}′`;
 }
 const fmtDate = ms => new Date(ms).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
-const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const uid = p => p + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(p === 'n' ? 16 : 3))].map(b => b.toString(36).padStart(2, '0')).join('');
 
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('rl.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  get(k, d) { try { const v = localStorage.getItem('rl.' + k); return v == null ? d : JSON.parse(v) ?? d; } catch (e) { return d; } },
   set(k, v) {
     try { localStorage.setItem('rl.' + k, JSON.stringify(v)); return true; }
-    catch (e) { toast('Spazio pieno sul telefono: esporta un backup dal Profilo e cancella gli allenamenti più vecchi.'); return false; }
+    catch (e) {
+      const now = Date.now();   // l'avviso non si ripete a ogni salvataggio automatico
+      if (now - (store._warned || 0) > 300000) { store._warned = now; toast('Spazio pieno sul telefono: esporta un backup dal Profilo e cancella gli allenamenti più vecchi.'); }
+      return false;
+    }
   },
   del(k) { try { localStorage.removeItem('rl.' + k); } catch (e) { } }
 };
@@ -1207,11 +1323,11 @@ const db = (() => {
     if (!('indexedDB' in window)) return rej(new Error('IndexedDB assente'));
     const rq = indexedDB.open('rullo', 1);
     rq.onupgradeneeded = () => rq.result.createObjectStore('kv');
-    rq.onsuccess = () => res(rq.result);
+    rq.onsuccess = () => { const d = rq.result; d.onclose = () => { opening = null; }; d.onversionchange = () => { d.close(); opening = null; }; res(d); };
     rq.onerror = () => rej(rq.error || new Error('apertura fallita'));
     rq.onblocked = () => rej(new Error('archivio bloccato'));
-  }));
-  const tx = async (mode, fn) => {
+  }).catch(e => { opening = null; throw e; }));
+  const once = async (mode, fn) => {
     const d = await open();
     return new Promise((res, rej) => {
       const t = d.transaction('kv', mode);
@@ -1219,6 +1335,11 @@ const db = (() => {
       t.oncomplete = () => res(r ? r.result : undefined);
       t.onerror = t.onabort = () => rej(t.error || new Error('transazione fallita'));
     });
+  };
+  // su iPhone il collegamento all'archivio può cadere mentre l'app è in secondo piano: si riapre e si riprova una volta
+  const tx = async (mode, fn) => {
+    try { return await once(mode, fn); }
+    catch (e) { if (e && e.name === 'QuotaExceededError') throw e; opening = null; return once(mode, fn); }
   };
   return {
     usingIdb: true,
@@ -1228,13 +1349,14 @@ const db = (() => {
       return store.get(k, null);
     },
     async set(k, v) {
-      try { await tx('readwrite', s => s.put(v, k)); return true; }
+      try { await tx('readwrite', s => s.put(v, k)); this.usingIdb = true; return true; }
       catch (e) { this.usingIdb = false; logEvent('archivio', 'scrittura: ' + e.message); return store.set(k, v); }
     },
     async del(k) {
       try { await tx('readwrite', s => s.delete(k)); } catch (e) { logEvent('archivio', 'cancellazione: ' + e.message); }
       store.del(k);
-    }
+    },
+    async keys() { try { return await tx('readonly', s => s.getAllKeys()) || []; } catch (e) { return []; } }
   };
 })();
 // sposta in IndexedDB gli allenamenti salvati dalle versioni precedenti
@@ -1247,20 +1369,32 @@ async function migrateSessions() {
     if (ok) { try { localStorage.removeItem('rl.s.' + s.id); } catch (e) { } }
   }
 }
+// Un allenamento può essere nell'archivio ma non nell'elenco (spazio finito, app chiusa a metà del salvataggio): si rimette.
+async function reconcileSessions() {
+  const have = new Set(store.get('sessions', []).map(s => 's.' + s.id));
+  for (const k of await db.keys()) {
+    if (typeof k !== 'string' || !k.startsWith('s.') || have.has(k)) continue;
+    const sess = Core.cleanSession(await db.get(k));
+    if (!sess || 's.' + sess.id !== k) continue;
+    addToIndex(sess);
+    logEvent('archivio', 'rimesso nello Storico: ' + sess.id);
+  }
+  if (!$('v-history').hidden) renderHistory();
+}
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
 const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
 const S = {
-  profile: Object.assign({}, DEFAULT_PROFILE, store.get('profile', {})),
-  custom: store.get('workouts', []),
+  profile: Core.cleanProfile(store.get('profile', {}), DEFAULT_PROFILE),
+  custom: [].concat(store.get('workouts', [])).filter(w => w && w.id && Array.isArray(w.blocks)),
   trainer: null, trainerState: 'off', hr: null, hrState: 'off', cadDev: null, cadState: 'off',
-  live: { power: null, cad: null, speed: null, hr: null, trainerHr: null, lastData: 0, lastHr: 0, buf: [], sensorCad: null, lastSensor: 0 }
+  live: { power: null, cad: null, speed: null, hr: null, trainerHr: null, lastData: 0, lastHr: 0, lastCad: 0, lastTHr: 0, buf: [], sensorCad: null, lastSensor: 0 }
 };
 const R = {
   state: 'idle', wk: null, mode: 'erg', ergW: 120, intensity: 100, offset: 0, grade: 0, gear: 6,
   ms: 0, sec: 0, lastTick: performance.now(), data: null, start: 0, dist: 0, stepIdx: -1,
-  sent: null, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null
+  sent: null, retryAt: 0, saving: false, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null
 };
 
 /* ---------- Allenamenti pronti ---------- */
@@ -1296,12 +1430,14 @@ const findWorkout = id => allWorkouts().find(w => w.id === id);
 
 /* ---------- Audio e schermo ---------- */
 let actx = null, wakeLock = null;
+function wakeAudio() { if (actx.state !== 'running') { const p = actx.resume(); if (p && p.catch) p.catch(() => { }); } }
 function unlockAudio() {
-  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { }
+  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); wakeAudio(); } catch (e) { }
 }
 function beep(freq = 880, dur = 0.12) {
   if (!S.profile.sound || !actx) return;
   try {
+    wakeAudio();   // dopo una telefonata l'audio resta in sospeso
     const o = actx.createOscillator(), g = actx.createGain();
     o.frequency.value = freq; o.type = 'sine';
     g.gain.setValueAtTime(0.0001, actx.currentTime);
@@ -1316,22 +1452,36 @@ function itVoices() { try { return (window.speechSynthesis.getVoices() || []).fi
 function itVoice() { try { return Core.pickVoice(window.speechSynthesis.getVoices(), S.profile.voiceName); } catch (e) { return null; } }
 // pri: 'high' interrompe quel che sta dicendo (cambio blocco); 'low' (default) viene saltata se sta ancora parlando, così le frasi non si accavallano né si tagliano.
 // Restituisce true se la frase è partita.
+let sayT = null;
 function say(text, pri, force) {
   if ((!S.profile.voice && !force) || !text) return false;
   try {
     const ss = window.speechSynthesis; if (!ss) return false;
     const now = performance.now();
-    if (pri !== 'high' && (now < busyUntil || ss.speaking)) return false;
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'it-IT'; u.volume = 1; u.pitch = 1;
+    // a volte il browser resta fermo su «sto parlando» anche a frase finita: dopo 6 secondi di troppo si sblocca
+    const stuck = ss.speaking && busyUntil && now > busyUntil + 6000;
+    if (pri !== 'high' && !stuck && (now < busyUntil || ss.speaking)) return false;
+    const u = new SpeechSynthesisUtterance(Core.sayText(text)); u.lang = 'it-IT'; u.volume = 1; u.pitch = 1;
     u.rate = Math.max(0.7, Math.min(1.3, +S.profile.voiceRate || 1));
     const v = itVoice(); if (v) { u.voice = v; u.lang = v.lang; }
     lastUtter = u; busyUntil = now + Math.max(1500, text.length * 75 / u.rate);
-    if (ss.speaking || ss.pending) ss.cancel();
+    u.onend = () => { if (lastUtter === u) busyUntil = Math.min(busyUntil, performance.now() + 300); };
+    clearTimeout(sayT);
     if (ss.paused) ss.resume();
-    ss.speak(u);
+    if (ss.speaking || ss.pending) {
+      ss.cancel();   // subito dopo cancel() Chrome e Safari possono perdere la frase nuova: un attimo di respiro
+      sayT = setTimeout(() => { try { ss.speak(u); } catch (e) { } }, 80);
+    } else ss.speak(u);
     return true;
   } catch (e) { return false; }
 }
+function hush() { clearTimeout(sayT); busyUntil = 0; try { window.speechSynthesis.cancel(); } catch (e) { } }
+function setVoice(on) {
+  S.profile.voice = on; store.set('profile', S.profile);
+  if (!on) hush(); else { unlockVoice(); say('Voce accesa.', 'high'); }
+  toast(on ? 'Voce accesa' : 'Voce spenta'); renderVoiceBtn();
+}
+function renderVoiceBtn() { const b = $('bVoice'), on = S.profile.voice !== false; b.setAttribute('aria-pressed', on); b.title = on ? 'Voce accesa: tocca per spegnerla' : 'Voce spenta: tocca per accenderla'; }
 // Sblocca la voce con il tocco su Avvia (iPhone e Android la permettono solo dopo un tocco)
 function unlockVoice() {
   try { const ss = window.speechSynthesis; if (!ss) return; ss.getVoices(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; lastUtter = u; ss.speak(u); } catch (e) { }
@@ -1343,28 +1493,77 @@ async function keepAwake(on) {
     if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch (e) { }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && R.state !== 'idle') keepAwake(true); });
+document.addEventListener('visibilitychange', () => { if (R.state === 'idle') return; if (document.visibilityState === 'visible') { keepAwake(true); unlockAudio(); } else autosave(); });
+window.addEventListener('pagehide', () => { if (R.state !== 'idle') autosave(); });
 
 /* ---------- Dispositivi ---------- */
 const U = Core.UUID;
-class BleTrainer {
-  constructor(cb) { this.cb = cb; this.q = Promise.resolve(); this.canControl = false; this.userClose = false; this.next = null; this.pumping = false; this.range = null; this.features = null; this.name = 'Rullo'; }
+// Parte comune a rullo, cardio e sensore di cadenza: scelta, collegamento, ricollegamento.
+// Regole: un solo giro di tentativi alla volta; un oggetto chiuso non parla più (il browser riusa lo stesso
+// dispositivo, quindi un vecchio collegamento rimasto in ascolto manderebbe dati doppi o spegnerebbe quello nuovo).
+class BleDevice {
+  constructor(cb) { this.cb = cb; this.userClose = false; this.retrying = false; this.ready = false; this.subs = []; }
   async connect() {
-    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.ftms] }, { services: [U.cps] }], optionalServices: [U.ftms, U.cps, U.hrs] });
-    this.name = this.dev.name || 'Rullo';
-    logEvent('rullo', 'scelto ' + this.name);
-    this.dev.addEventListener('gattserverdisconnected', () => this.onDisc());
+    this.dev = await navigator.bluetooth.requestDevice(this.request);
+    this.name = this.dev.name || this.defName;
+    if (this.tag) logEvent(this.tag, 'scelto ' + this.name);
+    this._disc = () => this.onDisc();
+    this.dev.addEventListener('gattserverdisconnected', this._disc);
     this.cb.state('connecting');
-    await this.setup();
+    try { await this.open(); this.ready = true; }
+    catch (e) { this.dispose(); throw e; }      // niente ricollegamenti «fantasma» dopo un primo tentativo fallito
+    if (!this.dev.gatt || this.dev.gatt.connected === false) this.onDisc();
   }
-  async setup() {
+  async open() {
+    this.unlisten();
     const srv = await this.dev.gatt.connect();
+    if (this.userClose) { try { this.dev.gatt.disconnect(); } catch (e) { } throw new Error('collegamento chiuso'); }
+    await this.setup(srv);
+    if (this.userClose) throw new Error('collegamento chiuso');
+    this.cb.state('on');
+  }
+  listen(ch, fn) {
+    const h = e => { if (!this.userClose) fn(e); };
+    ch.addEventListener('characteristicvaluechanged', h); this.subs.push([ch, h]);
+  }
+  unlisten() { this.subs.forEach(([ch, h]) => { try { ch.removeEventListener('characteristicvaluechanged', h); } catch (e) { } }); this.subs = []; }
+  lost() { }
+  async onDisc() {
+    if (this.userClose || !this.ready || this.retrying) return;
+    this.retrying = true; this.lost();
+    this.cb.state('reconnecting');
+    const waits = this.waits.slice();
+    // durante un allenamento si insiste più a lungo (fino a una decina di minuti): magari è saltata la spina
+    for (let k = 0; k < waits.length || (R.state !== 'idle' && k < waits.length + 30); k++) {
+      await sleep((k < waits.length ? waits[k] : 20) * 1000);
+      if (this.userClose) return;
+      try { await this.open(); this.retrying = false; if (this.cb.reconnected) this.cb.reconnected(); return; }
+      catch (e) { if (this.userClose) return; }
+    }
+    this.gone(); this.dispose(); this.cb.state('off');
+  }
+  gone() { }
+  dispose() {
+    this.userClose = true; this.unlisten();
+    try { this.dev.removeEventListener('gattserverdisconnected', this._disc); } catch (e) { }
+    try { this.dev.gatt.disconnect(); } catch (e) { }
+  }
+  disconnect() { this.dispose(); this.cb.state('off'); }
+}
+
+class BleTrainer extends BleDevice {
+  constructor(cb) {
+    super(cb); this.q = Promise.resolve(); this.canControl = false; this.next = null; this.pumping = false; this.range = null; this.features = null;
+    this.name = this.defName = 'Rullo'; this.tag = 'rullo'; this.waits = [1, 2, 3, 5, 5, 8, 8, 10, 15, 15];
+    this.request = { filters: [{ services: [U.ftms] }, { services: [U.cps] }], optionalServices: [U.ftms, U.cps, U.hrs] };
+  }
+  async setup(srv) {
     let svc = null;
     try { svc = await srv.getPrimaryService(U.ftms); } catch (e) { }
     if (svc) {
       const bd = await svc.getCharacteristic(U.bikeData);
       this.st = { n: 0, cadFlag: 0, cadNz: 0, t0: 0, rep: 0 };
-      bd.addEventListener('characteristicvaluechanged', e => {
+      this.listen(bd, e => {
         const dv = e.target.value, r = Core.parseIndoorBikeData(dv);
         this.noteFrame(dv, r);
         this.cb.data(r);
@@ -1374,7 +1573,7 @@ class BleTrainer {
       try { this.range = Core.parsePowerRange(await (await svc.getCharacteristic(U.powerRange)).readValue()); } catch (e) { }
       try {
         this.cp = await svc.getCharacteristic(U.control);
-        this.cp.addEventListener('characteristicvaluechanged', e => this.onResp(e.target.value));
+        this.listen(this.cp, e => this.onResp(e.target.value));
         await this.cp.startNotifications();
         await this.write(Core.cmd.requestControl());
         await this.write(Core.cmd.start()).catch(() => { });
@@ -1386,7 +1585,7 @@ class BleTrainer {
         const ch = await cs.getCharacteristic(U.cpsMeas);
         const parse = Core.makeCpsParser();
         let first = true;
-        ch.addEventListener('characteristicvaluechanged', e => {
+        this.listen(ch, e => {
           const r = parse(e.target.value, performance.now());
           if (first) { first = false; logEvent('rullo', `servizio potenza (CPS) presente: flag 0x${e.target.value.getUint16(0, true).toString(16)}, cadenza ${r.cadence != null ? 'sì' : 'no'}`); }
           if (r.cadence != null) this.cb.cad2(r.cadence);
@@ -1398,13 +1597,12 @@ class BleTrainer {
       const cs = await srv.getPrimaryService(U.cps);
       const ch = await cs.getCharacteristic(U.cpsMeas);
       const parse = Core.makeCpsParser();
-      ch.addEventListener('characteristicvaluechanged', e => this.cb.data(parse(e.target.value, performance.now())));
+      this.listen(ch, e => this.cb.data(parse(e.target.value, performance.now())));
       await ch.startNotifications();
       this.canControl = false;
     }
     try { const all = await srv.getPrimaryServices(); logEvent('rullo', 'servizi: ' + all.map(x => x.uuid.slice(4, 8)).join(', ')); } catch (e) { logEvent('rullo', 'servizi non leggibili: ' + e.message); }
     logEvent('rullo', `collegato (${svc ? 'FTMS' : 'solo potenza'}), controllo ${this.canControl ? 'sì' : 'no'}, funzioni ${JSON.stringify(this.features)}, potenza ${JSON.stringify(this.range)}`);
-    this.cb.state('on');
   }
   // statistiche dei pacchetti FTMS: servono a capire se il rullo manda la cadenza
   noteFrame(dv, r) {
@@ -1422,23 +1620,32 @@ class BleTrainer {
       logEvent('rullo', `dopo ${Math.round(mins)} min: ${st.n} pacchetti, con campo cadenza ${st.cadFlag}, cadenza > 0 ${st.cadNz}`);
     }
   }
+  // un comando alla volta; se la scrittura resta appesa (succede quando il segnale va e viene) dopo 4 s si passa oltre
   write(bytes) {
     const run = async () => {
-      if (!this.cp) throw new Error('nessun canale di controllo');
-      let done;
-      const wait = new Promise(res => { done = res; this.pending = res; setTimeout(() => res(null), 1500); });
-      if (this.cp.writeValueWithResponse) await this.cp.writeValueWithResponse(bytes); else await this.cp.writeValue(bytes);
-      const r = await wait;
-      if (this.pending === done) this.pending = null;
-      if (r && r.result !== 1) { const err = new Error('comando rifiutato'); err.code = r.result; throw err; }
-      return r;
+      const cp = this.cp;
+      if (!cp) throw new Error('nessun canale di controllo');
+      let done, t1, t2;
+      const answer = new Promise(res => { done = res; });
+      const mine = this.pending = { op: bytes[0], done };
+      try {
+        await Promise.race([
+          cp.writeValueWithResponse ? cp.writeValueWithResponse(bytes) : cp.writeValue(bytes),
+          new Promise((_, rej) => { t2 = setTimeout(() => rej(new Error('nessuna risposta dal rullo')), 4000); })
+        ]);
+        t1 = setTimeout(() => done(null), 1500);
+        const r = await answer;
+        if (r && r.result !== 1) { const err = new Error('comando rifiutato'); err.code = r.result; throw err; }
+        return r;
+      } finally { clearTimeout(t1); clearTimeout(t2); if (this.pending === mine) this.pending = null; }
     };
     const p = this.q.then(run, run);
     this.q = p.catch(() => { });
     return p;
   }
   onResp(dv) {
-    if (dv.byteLength >= 3 && dv.getUint8(0) === 0x80 && this.pending) this.pending({ op: dv.getUint8(1), result: dv.getUint8(2) });
+    if (dv.byteLength < 3 || dv.getUint8(0) !== 0x80 || !this.pending) return;
+    if (dv.getUint8(1) === this.pending.op) this.pending.done({ op: dv.getUint8(1), result: dv.getUint8(2) });
   }
   send(bytes) {
     this.next = bytes;
@@ -1447,89 +1654,59 @@ class BleTrainer {
     (async () => {
       while (this.next) {
         const b = this.next; this.next = null;
-        try { await this.write(b); }
+        try { await this.write(b); this.fails = 0; }
         catch (e) {
-          logEvent('rullo', `comando 0x${b[0].toString(16)} fallito: ${e.message}${e.code ? ' cod.' + e.code : ''}`);
-          if (e.code === 5) { try { await this.write(Core.cmd.requestControl()); await this.write(b); } catch (_) { } }
+          this.fails = (this.fails || 0) + 1;
+          if (this.fails <= 3 || this.fails % 20 === 0) logEvent('rullo', `comando 0x${b[0].toString(16)} fallito: ${e.message}${e.code ? ' cod.' + e.code : ''}${this.fails > 1 ? ` (${this.fails} di fila)` : ''}`);
+          let ok = false;
+          if (e.code === 5) { try { await this.write(Core.cmd.requestControl()); await this.write(b); ok = true; this.fails = 0; } catch (_) { } }
+          // 2 = non supportato, 3 = valore non valido: ripetere non serve. Negli altri casi si riprova tra poco,
+          // altrimenti il rullo resterebbe sui watt vecchi fino al blocco successivo.
+          if (!ok && !this.next && e.code !== 2 && e.code !== 3 && this.cb.retry) this.cb.retry();
         }
       }
       this.pumping = false;
     })();
   }
-  setPower(w) { if (this.canControl) this.send(Core.cmd.targetPower(w)); }
+  setPower(w) {
+    if (!this.canControl) return;
+    const g = this.range;
+    if (g && g.max > 0) w = Math.max(g.min || 0, Math.min(g.max, w));   // fuori dai limiti il rullo rifiuta il comando e resta su quello vecchio
+    this.send(Core.cmd.targetPower(w));
+  }
   setSim(g) { if (this.canControl) this.send(Core.cmd.sim(g)); }
-  async onDisc() {
-    this.canControl = false; this.cp = null;
-    if (this.userClose) { this.cb.state('off'); return; }
-    logEvent('rullo', 'connessione caduta');
-    this.cb.state('reconnecting');
-    for (const s of [1, 2, 3, 5, 5, 8, 8, 10, 15, 15]) {
-      await sleep(s * 1000);
-      if (this.userClose) return;
-      try { await this.setup(); this.cb.reconnected(); return; } catch (e) { }
-    }
-    this.cb.state('off');
+  lost() { this.canControl = false; this.cp = null; this.next = null; logEvent('rullo', 'connessione caduta'); }
+  gone() {
     logEvent('rullo', 'riconnessione non riuscita');
     toast('Connessione al rullo persa. Tocca “Rullo” per ricollegarlo: l’allenamento continua a registrare.');
+    if (R.state !== 'idle') say('Rullo non trovato. Ricollegalo dallo schermo.', 'high');
   }
-  disconnect() { this.userClose = true; try { this.dev.gatt.disconnect(); } catch (e) { } this.cb.state('off'); }
 }
 
-class BleHr {
-  constructor(cb) { this.cb = cb; this.userClose = false; }
-  async connect() {
-    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.hrs] }] });
-    this.name = this.dev.name || 'Cardio';
-    this.dev.addEventListener('gattserverdisconnected', () => this.onDisc());
-    this.cb.state('connecting');
-    await this.setup();
-  }
-  async setup() {
-    const srv = await this.dev.gatt.connect();
+class BleHr extends BleDevice {
+  constructor(cb) { super(cb); this.defName = 'Cardio'; this.waits = [1, 2, 4, 8, 10, 15]; this.request = { filters: [{ services: [U.hrs] }] }; }
+  async setup(srv) {
     const ch = await (await srv.getPrimaryService(U.hrs)).getCharacteristic(U.hrMeas);
-    ch.addEventListener('characteristicvaluechanged', e => { const v = Core.parseHeartRate(e.target.value); if (v) this.cb.hr(v); });
+    this.listen(ch, e => { const v = Core.parseHeartRate(e.target.value); if (v) this.cb.hr(v); });
     await ch.startNotifications();
-    this.cb.state('on');
   }
-  async onDisc() {
-    if (this.userClose) { this.cb.state('off'); return; }
-    this.cb.state('reconnecting');
-    for (const s of [1, 2, 4, 8, 10, 15]) { await sleep(s * 1000); if (this.userClose) return; try { await this.setup(); return; } catch (e) { } }
-    this.cb.state('off');
-  }
-  disconnect() { this.userClose = true; try { this.dev.gatt.disconnect(); } catch (e) { } this.cb.state('off'); }
+  lost() { logEvent('cardio', 'connessione caduta'); }
 }
 
-class BleCad {
-  constructor(cb) { this.cb = cb; this.userClose = false; }
-  async connect() {
-    this.dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [U.csc] }] });
-    this.name = this.dev.name || 'Sensore cadenza';
-    this.dev.addEventListener('gattserverdisconnected', () => this.onDisc());
-    this.cb.state('connecting');
-    await this.setup();
-  }
-  async setup() {
-    const srv = await this.dev.gatt.connect();
+class BleCad extends BleDevice {
+  constructor(cb) { super(cb); this.defName = 'Sensore cadenza'; this.waits = [1, 2, 4, 8, 10, 15]; this.request = { filters: [{ services: [U.csc] }] }; }
+  async setup(srv) {
     const ch = await (await srv.getPrimaryService(U.csc)).getCharacteristic(U.cscMeas);
     const parse = Core.makeCscParser();
     let first = true;
-    ch.addEventListener('characteristicvaluechanged', e => {
+    this.listen(ch, e => {
       const r = parse(e.target.value, performance.now());
       if (first) { first = false; logEvent('cadenza', `sensore: flag 0x${e.target.value.getUint8(0).toString(16)}, giri pedivella ${r.cadence != null ? 'sì' : 'no'}`); }
       if (r.cadence != null) this.cb.cad(r.cadence);
     });
     await ch.startNotifications();
-    this.cb.state('on');
   }
-  async onDisc() {
-    if (this.userClose) { this.cb.state('off'); return; }
-    logEvent('cadenza', 'sensore: connessione caduta');
-    this.cb.state('reconnecting');
-    for (const s of [1, 2, 4, 8, 10, 15]) { await sleep(s * 1000); if (this.userClose) return; try { await this.setup(); return; } catch (e) { } }
-    this.cb.state('off');
-  }
-  disconnect() { this.userClose = true; try { this.dev.gatt.disconnect(); } catch (e) { } this.cb.state('off'); }
+  lost() { logEvent('cadenza', 'sensore: connessione caduta'); }
 }
 
 class DemoTrainer {
@@ -1557,25 +1734,35 @@ class DemoTrainer {
 }
 
 const trainerCb = {
-  state: s => { S.trainerState = s; renderDevices(); },
+  state: s => {
+    const was = S.trainerState; S.trainerState = s; renderDevices();
+    if (s === 'reconnecting' && was === 'on' && R.state === 'running') say('Rullo scollegato. Provo a ricollegarlo.', 'high');
+  },
   data: r => {
     const L = S.live, now = performance.now();
-    if (r.power != null) { L.power = r.power; L.buf.push([now, r.power]); }
-    if (r.cadence != null) { L.cad = r.cadence; if (r.cadence > 0) { L.cadSeen = true; L.ftmsCad = now; } }
+    if (r.power != null && r.power < 3000) { const w = Math.max(0, r.power); L.power = w; L.buf.push([now, w]); }   // oltre 3000 W è un pacchetto rovinato
+    if (r.cadence != null) { L.cad = r.cadence; L.lastCad = now; if (r.cadence > 0) { L.cadSeen = true; L.ftmsCad = now; } }
     if (r.speed != null) L.speed = r.speed;
-    if (r.hr) L.trainerHr = r.hr;
+    if (r.hr) { L.trainerHr = r.hr; L.lastTHr = now; }
     L.lastData = now;
   },
   // cadenza dal servizio di potenza: vale solo se il flusso principale non la dà
   cad2: c => {
     const L = S.live, now = performance.now();
     if (L.ftmsCad && now - L.ftmsCad < 5000) return;
-    L.cad = c; if (c > 0) L.cadSeen = true;
+    L.cad = c; L.lastCad = now; if (c > 0) L.cadSeen = true;
   },
-  reconnected: () => { R.sent = null; logEvent('rullo', 'ricollegato'); toast('Rullo ricollegato'); }
+  reconnected: () => { R.sent = null; R.retryAt = 0; logEvent('rullo', 'ricollegato'); toast('Rullo ricollegato'); if (R.state === 'running') say('Rullo ricollegato.', 'high'); },
+  // comando non riuscito: si rimanda tra 2 secondi con il valore giusto in quel momento
+  retry: () => { R.sent = null; R.retryAt = performance.now() + 2000; }
 };
+// Cambiando rullo (o passando dalla demo a quello vero) i valori del precedente non devono restare in giro
+function resetTrainerLive() { Object.assign(S.live, { power: null, cad: null, speed: null, trainerHr: null, lastData: 0, lastCad: 0, lastTHr: 0, ftmsCad: 0, cadSeen: false, buf: [] }); }
 const hrCb = {
-  state: s => { S.hrState = s; renderDevices(); },
+  state: s => {
+    const was = S.hrState; S.hrState = s; renderDevices();
+    if (s === 'reconnecting' && was === 'on' && R.state === 'running') toast('Cardio perso: provo a ricollegarlo');
+  },
   hr: v => { S.live.hr = v; S.live.lastHr = performance.now(); }
 };
 const cadCb = {
@@ -1591,7 +1778,7 @@ function cadNow() {
   const L = S.live, now = performance.now();
   if (L.sensorCad != null && now - L.lastSensor < 3000) return { v: L.sensorCad, src: 'sensor' };
   if (!fresh()) return { v: null, src: null };
-  if (L.cadSeen && L.cad != null) return { v: L.cad, src: 'trainer' };
+  if (L.cadSeen && L.cad != null && now - L.lastCad < 5000) return { v: L.cad, src: 'trainer' };
   if (S.profile.cadEst && L.speed != null) return { v: Core.cadFromSpeed(L.speed, cadK()), src: 'est' };
   return { v: null, src: null };
 }
@@ -1631,12 +1818,13 @@ function bluetoothMissing() {
     { onMount: (el, close) => { el.querySelector('#tryDemo').onclick = () => { close(); connectDemo(); }; } });
 }
 async function connectTrainer() {
+  if (linking.trainer) return toast('Sto già collegando il rullo…');
   if (S.trainer && S.trainerState !== 'off') {
     const name = S.trainer.name;
-    sheet(`<h2>${esc(name)}</h2><p>${S.trainer.isDemo ? 'Modalità demo: i dati sono simulati.' : S.trainer.canControl ? 'Collegato: dati e controllo della resistenza attivi.' : 'Collegato in sola lettura (senza controllo della resistenza).'}</p>
+    sheet(`<h2>${esc(name)}</h2><p>${S.trainer.isDemo ? 'Modalità demo: i dati sono simulati.' : S.trainerState === 'reconnecting' ? 'Collegamento perso: sto provando a riprenderlo. Controlla la spina del rullo e dai due pedalate.' : S.trainer.canControl ? 'Collegato: dati e controllo della resistenza attivi.' : 'Collegato in sola lettura (senza controllo della resistenza).'}</p>
       ${S.trainer.range ? `<p class="muted">Potenza gestibile dal rullo: ${S.trainer.range.min}–${S.trainer.range.max} W.</p>` : ''}
       <div class="row"><button class="btn danger" id="disc">Scollega</button></div>`,
-      { onMount: (el, close) => { el.querySelector('#disc').onclick = () => { S.trainer.disconnect(); S.trainer = null; close(); }; } });
+      { onMount: (el, close) => { el.querySelector('#disc').onclick = () => { if (S.trainer) S.trainer.disconnect(); S.trainer = null; resetTrainerLive(); close(); renderRide(true); }; } });
     return;
   }
   if (!navigator.bluetooth) return bluetoothMissing();
@@ -1652,10 +1840,15 @@ const ZWIFT_STEPS = `<p>Il rullo parla con una sola app alla volta. Finché è c
     <li>Controlla che il rullo sia <b>acceso</b> (spina inserita) e dai due pedalate per svegliarlo.</li>
   </ol>`;
 // collega davvero il rullo; restituisce true se riuscito
+const linking = {};   // collegamenti in corso: un secondo tocco non apre un'altra ricerca
 async function doConnectTrainer() {
+  if (linking.trainer) return false;
+  linking.trainer = true;
+  if (S.trainer) { S.trainer.disconnect(); S.trainer = null; }
+  resetTrainerLive();
   const t = new BleTrainer(trainerCb);
   try {
-    await t.connect(); S.trainer = t; R.sent = null;
+    await t.connect(); S.trainer = t; R.sent = null; R.retryAt = 0;
     store.set('connectedOnce', true);
     toast(`${t.name} collegato`);
     return true;
@@ -1664,7 +1857,7 @@ async function doConnectTrainer() {
     logEvent('rullo', 'collegamento fallito: ' + e.name + ' ' + (e.message || ''));
     connectHelp(e);
     return false;
-  }
+  } finally { linking.trainer = false; }
 }
 function connectHelp(e) {
   if (document.querySelector('.guide')) return;          // la guida iniziale mostra già l'aiuto
@@ -1680,14 +1873,16 @@ function connectHelp(e) {
     } });
 }
 function connectDemo() {
+  if (linking.trainer) return toast('Aspetta: sto collegando il rullo');
   if (S.trainer) S.trainer.disconnect();
-  S.trainer = new DemoTrainer(trainerCb); S.trainer.connect(); R.sent = null;
+  resetTrainerLive();
+  S.trainer = new DemoTrainer(trainerCb); S.trainer.connect(); R.sent = null; R.retryAt = 0;
   toast('Modalità demo attiva: dati simulati');
 }
 async function connectHr() {
   if (S.hr && S.hrState !== 'off') {
     sheet(`<h2>${esc(S.hr.name)}</h2><p>Fascia o orologio collegato.</p><div class="row"><button class="btn danger" id="disc">Scollega</button></div>`,
-      { onMount: (el, close) => { el.querySelector('#disc').onclick = () => { S.hr.disconnect(); S.hr = null; S.live.hr = null; close(); }; } });
+      { onMount: (el, close) => { el.querySelector('#disc').onclick = () => { if (S.hr) S.hr.disconnect(); S.hr = null; S.live.hr = null; close(); }; } });
     return;
   }
   if (!navigator.bluetooth) return bluetoothMissing();
@@ -1704,6 +1899,9 @@ const COROS_STEPS = `<p>L’orologio può inviare i battiti all’app come una f
     <li>Qui tocca il pulsante e scegli il COROS dall’elenco.</li>
   </ol>`;
 async function doConnectHr() {
+  if (linking.hr) return false;
+  linking.hr = true;
+  if (S.hr) { S.hr.disconnect(); S.hr = null; }
   const h = new BleHr(hrCb);
   try {
     await h.connect(); S.hr = h;
@@ -1721,12 +1919,15 @@ async function doConnectHr() {
       <div class="row"><button class="btn primary" id="retryHr">Riprova</button></div>`,
       { onMount: (el, close) => { el.querySelector('#retryHr').onclick = () => { close(); doConnectHr(); }; } });
     return false;
-  }
+  } finally { linking.hr = false; }
 }
 
 /* ---------- Cadenza: pannello (dal riquadro rpm e dal Profilo) ---------- */
 async function connectCad() {
   if (!navigator.bluetooth) return bluetoothMissing();
+  if (linking.cad) return;
+  linking.cad = true;
+  if (S.cadDev) { S.cadDev.disconnect(); S.cadDev = null; }
   const c = new BleCad(cadCb);
   try {
     await c.connect(); S.cadDev = c;
@@ -1736,7 +1937,7 @@ async function connectCad() {
     logEvent('cadenza', 'sensore: collegamento fallito: ' + e.name + ' ' + (e.message || ''));
     if (e.name !== 'NotFoundError') toast('Sensore non collegato: ' + (e.message || e));
     else toast('Nessun sensore scelto. Gira la pedivella per svegliarlo e riprova.');
-  }
+  } finally { linking.cad = false; }
 }
 function cadSheet() { sheet('<h2>Cadenza</h2><div id="cadP"></div>', { onMount: el => cadPanel(el.querySelector('#cadP')) }); }
 function cadPanel(el) {
@@ -1786,6 +1987,7 @@ function calibrate(el) {
     beep(880, 0.2);
     box.innerHTML = `<div class="card"><p>Conta… <b id="cLeft">30</b> s</p></div>`;
     box._iv = setInterval(() => {
+      if (!el.isConnected) return stop();
       if (fresh() && S.live.speed != null) samples.push(S.live.speed);
       left -= 0.5;
       const l = box.querySelector('#cLeft'); if (l) l.textContent = Math.ceil(left);
@@ -1819,7 +2021,7 @@ function livePower() {
 }
 function liveHr() {
   if (S.live.hr && performance.now() - S.live.lastHr < 5000) return S.live.hr;
-  if (S.live.trainerHr && fresh()) return S.live.trainerHr;
+  if (S.live.trainerHr && fresh() && performance.now() - S.live.lastTHr < 5000) return S.live.trainerHr;
   return null;
 }
 const maxW = () => (S.trainer && S.trainer.range && S.trainer.range.max > 0) ? S.trainer.range.max : 2000;
@@ -1861,7 +2063,7 @@ function ergCmd() {
 }
 function applyControl() {
   const t = S.trainer;
-  if (!t || !t.canControl || S.trainerState !== 'on') return;
+  if (!t || !t.canControl || S.trainerState !== 'on' || performance.now() < R.retryAt) return;
   let want;
   if (ergActive()) want = { k: 'p', v: Math.round(ergCmd() || 0) };
   else want = { k: 's', v: simGrade() };
@@ -1873,7 +2075,48 @@ function applyControl() {
 
 // Avviso (una volta per allenamento) se di solito usa il cardio ma ora non c'è: non blocca, si può partire lo stesso.
 function hrMissing() { return !S.profile.hrWarnOff && store.get('hrOnce', false) && !R.hrAsked && (!S.hr || S.hrState === 'off') && liveHr() == null; }
+// Bozza di un allenamento interrotto (app chiusa, telefono spento): si può continuare o salvare, mai perdere per sbaglio.
+function liveDraft() { const d = store.get('live', null); return d && d.data && Array.isArray(d.data.t) && d.data.t.length ? d : null; }
+function draftSession(d) {
+  return Core.cleanSession({ id: uid('s'), start: d.start, name: d.name, ftp: d.ftp, steps: d.steps, events: d.events || [], rampFtp: d.rampFtp, cadEst: d.cadEst, demo: d.demo, data: d.data });
+}
+// avviando un nuovo allenamento con una bozza in sospeso: quella finisce da sola nello Storico
+function rescueDraft() {
+  const d = liveDraft(); if (!d) return;
+  const sess = d.data.t.length >= 10 ? draftSession(d) : null;
+  if (!sess) return;
+  persistSession(sess).then(ok => { if (ok) { logEvent('allenamento', 'bozza salvata nello Storico'); toast('L’allenamento interrotto è salvo nello Storico'); } });
+}
+// riprende da dove si era fermato, in pausa. Non per il test FTP: interrotto non vale.
+const canContinue = d => !!(d && d.live && !(d.live.wk && d.live.wk.rampTest) && Date.now() - (d.live.at || 0) < 6 * 3600e3);
+function continueRide() {
+  const d = liveDraft(); if (!canContinue(d) || R.state !== 'idle') return;
+  const L = d.live, clean = draftSession(d); if (!clean) return;
+  const n = clean.data.t.length, num = (v, def, lo, hi) => typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : def;
+  let wk = null;
+  if (L.wk && Array.isArray(L.wk.steps) && L.wk.steps.length) wk = { id: String(L.wk.id || ''), name: clean.name, steps: L.wk.steps };
+  const sec = Math.round(num(L.sec, n, 0, 1e6)), trace = [];
+  clean.data.p.forEach((p, i) => { trace[Math.max(0, sec - n + i)] = p; });
+  Object.assign(R, { state: 'paused', wk, mode: L.mode === 'sim' ? 'sim' : 'erg', ergW: num(L.ergW, 120, 0, 2000), intensity: num(L.intensity, 100, 50, 150), grade: num(L.grade, 0, -10, 15), gear: num(L.gear, 6, 1, 11),
+    ms: sec * 1000, sec, start: d.start, dist: clean.data.d[n - 1] || 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: !!(wk && sec >= Core.totalDur(wk.steps)), rampFtp: null, rampLow: 0,
+    banner: null, sent: null, cadSrc: L.cadSrc || {}, events: clean.events || [], pauseT: L.at || 0, cue: newCue(), track: null, trace, demo: !!d.demo, bday: null, gapWarned: false, data: clean.data });
+  if (R.wkDone) R.stepIdx = -1;
+  R.lastTick = performance.now();
+  logEvent('allenamento', `ripreso dopo un’interruzione a ${fmtDur(sec)}`);
+  unlockAudio(); unlockVoice(); keepAwake(true);
+  document.body.classList.add('riding');
+  showView('ride'); renderRide(true);
+  toast(S.trainer && S.trainerState === 'on' ? 'Tocca Riprendi quando sei in sella' : 'Collega il rullo, poi tocca Riprendi');
+}
+const newCue = () => ({ out: 0, inz: 0, reached: false, wasOut: false, lastTrack: -99, lastCheer: -99, n: 0 });
+// protezione ERG azzerata (cambio modalità, blocco libero): via anche il suo avviso
+function clearRescue() {
+  if (!R.rescue && !R.resume) return;
+  if (R.rescue) { addEvent('rescue', { on: false }); if (R.banner && R.banner.rescue) R.banner = null; }
+  Object.assign(R, { rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0 });
+}
 function startRide() {
+  if (R.state !== 'idle') return;
   unlockAudio(); unlockVoice();
   // test FTP: sempre prima la guida con i controlli (rullo, cardio, cadenza) e le impostazioni giuste
   if (R.state === 'idle' && R.wk && R.wk.rampTest && !R.rampOk) { rampGuide(); return; }
@@ -1896,7 +2139,8 @@ function startRide() {
       { onMount: (el, close) => { el.querySelector('#c1').onclick = () => { close(); connectTrainer(); }; el.querySelector('#c2').onclick = () => { close(); connectDemo(); }; } });
     return;
   }
-  Object.assign(R, { state: 'running', ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: { out: 0, inz: 0, reached: false, wasOut: false, lastTrack: -99, lastCheer: -99, n: 0 }, track: null,
+  rescueDraft();
+  Object.assign(R, { state: 'running', trace: [], demo: false, ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: newCue(), track: null,
     data: { t: [], p: [], c: [], h: [], v: [], d: [], g: [], st: [] } });
   R.lastTick = performance.now();
   R.gapWarned = false;
@@ -1935,11 +2179,27 @@ function resumeRide() {
 function skipStep() {
   const l = curLoc();
   if (!l) return;
+  const from = { sec: R.sec, offset: R.offset, i: l.i };
   addEvent('skip', { step: l.i, label: R.wk.steps[l.i].label });
-  R.ms += l.left * 1000;
-  while (R.sec < Math.floor(R.ms / 1000)) R.sec++;
-  R.offset = 0; R.sent = null;
+  const ev = R.events && R.events[R.events.length - 1];
+  jumpTo(R.sec + l.left); R.offset = 0;
   renderRide(true);
+  if (navigator.vibrate) { try { navigator.vibrate(30); } catch (e) { } }
+  // un tocco con le mani sudate capita: per 6 secondi si torna indietro
+  toast('Blocco saltato', { label: 'Annulla', fn: () => {
+    if (R.state === 'idle' || !R.wk) return;
+    const ran = Math.max(0, R.sec - (from.sec + l.left));
+    jumpTo(Math.min(from.sec + ran, from.sec + l.left - 1)); R.offset = from.offset; R.stepIdx = from.i;
+    if (R.wkDone) { R.wkDone = false; R.banner = null; }
+    if (R.trace) R.trace.length = Math.min(R.trace.length, R.sec);
+    if (R.events && ev) R.events = R.events.filter(e => e !== ev);
+    toast('Sei di nuovo nel blocco di prima'); renderRide(true);
+  } });
+}
+// sposta il punto del programma: gli intervalli misurati in secondi di programma ripartono da qui
+function jumpTo(sec) {
+  R.ms = sec * 1000 + R.ms % 1000; R.sec = Math.floor(R.ms / 1000); R.sent = null; R.resume = null; R.lowCad = 0;
+  if (R.cue) { const n = R.cue.n; R.cue = newCue(); R.cue.n = n; }
 }
 
 /* ---------- Compleanno ---------- */
@@ -2063,9 +2323,10 @@ function announceStep(step, loc, extra = '') {
   let lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
   if (first && R.bday) lead = `${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Si parte. `;
   lead += extra;
-  if (step.free) { say(`${lead}${step.label}. Pedala libera, ${Core.sayDur(step.d)}.`, 'high'); return; }
-  const up = step.b != null && step.a != null && Math.abs(step.b - step.a) > 0.02;
-  const body = up ? `${step.label}. In salita da ${wOf(step, 0)} a ${wOf(step, step.d)} watt, ${Core.sayDur(step.d)}.` : step.d < 30 ? `${step.label}. ${wOf(step, 0)} watt.` : `${step.label}. ${wOf(step, 0)} watt, per ${Core.sayDur(step.d)}.`;
+  if (step.free) { say(`${lead}${step.label}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
+  const late = loc.tIn > 5, dur = late ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d);   // ripresa a blocco già iniziato
+  const a = wOf(step, 0), z = wOf(step, step.d);
+  const body = Math.abs(z - a) >= 5 ? `${step.label}. ${z > a ? 'A salire' : 'A scendere'} da ${a} a ${z} watt, ${dur}.` : step.d < 30 ? `${step.label}. ${a} watt.` : `${step.label}. ${a} watt, ${late ? '' : 'per '}${dur}.${step.cad ? ` Cadenza ${step.cad}.` : ''}`;
   say(lead + body, 'high');
 }
 // Segnali mentre pedali: sei in zona o no, avviso 10 secondi prima del cambio, incoraggiamenti.
@@ -2075,6 +2336,13 @@ function coachCues(step, loc, p, c, hasCad) {
   if (loc.left === 10 && step.d >= 25) {
     const nx = R.wk.steps[loc.i + 1];
     if (nx) say(`Tra dieci secondi. ${nx.label}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
+    else if (!R.bday) say('Ultimi dieci secondi.', 'high');
+  }
+  // riferimenti nei blocchi lunghi: metà e ultimo minuto (se sta parlando, si riprova nei secondi dopo)
+  if (!R.bday) {
+    const half = Math.floor(step.d / 2), hardStep = !step.free && tg >= S.profile.ftp * 0.75;
+    if (step.d >= 600 && q.half !== loc.i && loc.tIn >= half && loc.tIn < half + 8 && say(`Metà blocco. Ancora ${Core.sayDur(Math.round(loc.left / 30) * 30)}.`)) { q.half = loc.i; q.lastCheer = R.sec; }
+    if (step.d >= 240 && hardStep && q.lastMin !== loc.i && loc.left <= 60 && loc.left > 52 && say('Ultimo minuto.')) q.lastMin = loc.i;
   }
   R.track = null;
   // con la protezione attiva o durante la risalita i watt sono abbassati apposta: niente «spingi»
@@ -2096,8 +2364,8 @@ function coachCues(step, loc, p, c, hasCad) {
         if (q.out >= lim && R.sec - q.lastTrack >= 25) {
           const n = Core.roundW5(st.diff);
           const msg = st.state === 'low'
-            ? (erg && hasCad && c < 70 ? 'Alza la cadenza: il rullo regola la resistenza.' : `Un po' più forte: mancano circa ${n} watt.`)
-            : (erg ? 'Mantieni la cadenza costante: il rullo regola la resistenza.' : `Un po' più leggero: sei sopra di circa ${n} watt.`);
+            ? (erg ? 'Alza un po’ la cadenza: ai watt ci pensa il rullo.' : `Un po' più forte: mancano circa ${n} watt.`)
+            : (erg ? 'Cadenza regolare: ai watt ci pensa il rullo.' : `Un po' più leggero: sei sopra di circa ${n} watt.`);
           if (say(msg)) q.lastTrack = R.sec;
         }
       } else { q.inz = 0; }
@@ -2112,9 +2380,15 @@ function coachCues(step, loc, p, c, hasCad) {
   }
 }
 
+// watt dell'ultimo secondo: media dei pacchetti ricevuti (il D100 ne manda 4), non solo l'ultimo
+function secPower() {
+  const now = performance.now(), a = S.live.buf.filter(x => now - x[0] < 1000);
+  return a.length ? a.reduce((x, y) => x + y[1], 0) / a.length : S.live.power ?? 0;
+}
 function onSecond() {
   const L = S.live, ok = fresh();
-  const p = ok ? (L.power ?? 0) : 0, v = ok ? (L.speed ?? 0) : 0, h = liveHr();
+  if (S.trainer && S.trainer.isDemo) R.demo = true;
+  const p = ok ? secPower() : 0, v = ok ? (L.speed ?? 0) : 0, h = liveHr();
   // cadenza misurata (sensore o rullo): serve alla protezione ERG e al test a rampa
   const cn = cadNow();
   const hasCad = !!L.cadSeen || cn.src === 'sensor';
@@ -2130,7 +2404,15 @@ function onSecond() {
   D.t.push(t); D.p.push(Math.round(p)); D.c.push(cRec == null ? null : Math.round(cRec)); D.h.push(h ? Math.round(h) : null);
   D.v.push(Math.round(v * 10) / 10); D.d.push(Math.round(R.dist * 10) / 10);
   D.g.push(tg != null ? Math.round(tg) : null); D.st.push(R.wk ? (loc ? loc.i : -1) : null);
+  if (R.trace) R.trace[R.sec] = Math.round(p);
 
+  try { rideCues(loc, cn, p, c, hasCad); } catch (e) { cueError(e); }   // un intoppo in voce o messaggi non deve toccare la registrazione
+  if (R.rescue && !ergActive()) clearRescue();
+  rideGuard(loc, cn, p, c, hasCad, ok);
+  if (R.sec % 15 === 0) autosave();
+}
+function cueError(e) { if (!R._err || R._err !== e.message) { R._err = e.message; logEvent('errore', 'segnali: ' + e.message); } }
+function rideCues(loc, cn, p, c, hasCad) {
   // cambio step e segnali acustici
   if (R.wk) {
     if (loc && loc.i !== R.stepIdx) {
@@ -2155,6 +2437,8 @@ function onSecond() {
       }
     }
   }
+}
+function rideGuard(loc, cn, p, c, hasCad, ok) {
   // test a rampa: fine automatica quando la cadenza crolla
   if (R.wk && R.wk.rampTest && loc && loc.i > 0 && R.rampFtp == null) {
     const rt = ergCmd() || 0;   // con la protezione attiva conta il comando ridotto, non il gradino
@@ -2175,19 +2459,19 @@ function onSecond() {
       if (R.lowCad >= (why === 'stop' ? 2 : 4)) {
         logEvent('allenamento', `protezione ERG attivata (${why === 'stop' ? 'pedalata ferma' : 'cadenza bassa'})`); addEvent('rescue', { on: true });
         Object.assign(R, { rescue: true, rescueWhy: why, resume: null, highCad: 0 });
-        R.banner = { text: why === 'stop' ? 'Pedalata ferma: resistenza abbassata. Riparti con calma: i watt tornano all’obiettivo in pochi secondi.' : hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn' };
+        R.banner = { text: why === 'stop' ? 'Pedalata ferma: resistenza abbassata. Riparti con calma: i watt tornano all’obiettivo in pochi secondi.' : hasCad ? 'Cadenza troppo bassa: resistenza dimezzata. Torna sopra 70 rpm e i watt tornano all’obiettivo.' : 'Pedalata in calo: resistenza dimezzata. Riprendi ritmo e i watt tornano all’obiettivo.', kind: 'warn', rescue: true };
+        say(why === 'stop' ? 'Resistenza abbassata. Riparti con calma.' : 'Resistenza dimezzata. Riprendi ritmo.', 'high');
       }
     } else {
       const back = R.rescueWhy === 'stop' ? (ce != null && ce >= 50) : (hasCad ? c >= 70 : p >= Math.max(50, tw * 0.5) * 0.85);
       R.highCad = back ? R.highCad + 1 : 0;
       if (R.highCad >= (R.rescueWhy === 'stop' ? 2 : 3)) {
         addEvent('rescue', { on: false });
-        Object.assign(R, { rescue: false, rescueWhy: null, lowCad: 0, banner: null, resume: { from: Math.max(50, tw * 0.5), at: R.sec } });
-        toast('Si torna all’obiettivo in pochi secondi');
+        Object.assign(R, { rescue: false, rescueWhy: null, lowCad: 0, banner: R.banner && R.banner.rescue ? null : R.banner, resume: { from: Math.max(50, tw * 0.5), at: R.sec } });
+        toast('Si torna all’obiettivo in pochi secondi'); say('Bene. Si torna all’obiettivo.', 'high');
       }
     }
   }
-  if (R.sec % 15 === 0) autosave();
 }
 function endRampTest() {
   const best = Core.bestAvg(R.data.p, 60);
@@ -2303,14 +2587,14 @@ function tick() {
   if (R.state === 'running') {
     R.ms += dt;
     let guard = 0;
-    while (R.sec < Math.floor(R.ms / 1000) && guard++ < 10) { onSecond(); R.sec++; }
+    while (R.sec < Math.floor(R.ms / 1000) && guard++ < 10) { try { onSecond(); } catch (e) { cueError(e); } R.sec++; }
     if (R.sec < Math.floor(R.ms / 1000)) R.ms = R.sec * 1000;
   }
   // sorveglianza: rullo collegato ma senza dati
   if (R.state === 'running' && S.trainer && S.trainerState === 'on') {
     const gap = now - S.live.lastData;
     if (gap > 6000 && !R.gapWarned) {
-      R.gapWarned = true; logEvent('rullo', 'nessun dato da 6 s');
+      R.gapWarned = true; logEvent('rullo', 'nessun dato da 6 s'); say('Il rullo non manda dati.', 'high');
       if (!R.banner) R.banner = { text: 'Il rullo non sta inviando dati. Se non riparte da solo, tocca “Rullo” in alto e ricollegalo: la registrazione continua.', kind: 'warn', gap: true };
     } else if (gap < 3000 && R.gapWarned) {
       R.gapWarned = false; logEvent('rullo', 'dati ripresi');
@@ -2320,11 +2604,11 @@ function tick() {
   applyControl();
   const full = R.sec !== R._fullSec;
   R._fullSec = R.sec;
-  renderRide(full);
-  Mini.update();
+  try { renderRide(full); Mini.update(); } catch (e) { cueError(e); }
 }
 
 function finishRide() {
+  if (R.state === 'running') R.pauseT = Date.now();
   pauseRide(true);
   const dur = R.data ? R.data.t.length : 0;
   sheet(`<h2>Terminare l’allenamento?</h2><p>${fmtDur(dur)} registrati.</p>
@@ -2337,39 +2621,52 @@ function finishRide() {
     } });
 }
 function resetRide() {
-  Object.assign(R, { state: 'idle', ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, banner: null, wkDone: false, rampFtp: null, rampBest: null, rampOk: false, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
+  if (R.rampFtp != null) { R.mode = 'erg'; R.gear = 6; }   // il test finito aveva messo la pendenza
+  Object.assign(R, { state: 'idle', intensity: 100, saving: false, trace: null, demo: false, ms: 0, sec: 0, data: null, dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, banner: null, wkDone: false, rampFtp: null, rampBest: null, rampOk: false, sent: null, events: null, pauseT: 0, hrAsked: false, cue: null, track: null, bday: null });
   store.del('live');
   keepAwake(false);
   document.body.classList.remove('riding');
   renderRide(true);
 }
 async function saveRide() {
+  if (R.saving) return;
   if (!R.data || !R.data.t.length) { resetRide(); return; }
+  // FTP dal test: solo se è partita la rampa vera (chi si ferma nel riscaldamento non ha fatto il test)
+  const rampStarted = !!(R.wk && R.wk.rampTest && R.data.st.some(x => x >= 1));
   const sess = {
     id: uid('s'), start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp,
     steps: savedSteps(),
     events: R.events || [],
-    rampFtp: R.rampFtp ?? (R.wk && R.wk.rampTest ? Math.round((Core.bestAvg(R.data.p, 60) || 0) * 0.75) || null : null),
+    rampFtp: R.rampFtp ?? (rampStarted ? Math.round((Core.bestAvg(R.data.p, 60) || 0) * 0.75) || null : null),
     cadEst: cadMostlyEst(),
     ...(R.bday ? { bday: R.bday.day } : {}),
+    ...(R.demo ? { demo: true } : {}),
     data: R.data
   };
+  R.saving = true;
   autosave();
-  if (await persistSession(sess)) {
+  let ok = false;
+  try { ok = await persistSession(sess); } catch (e) { logEvent('archivio', 'salvataggio: ' + e.message); }
+  R.saving = false;
+  if (ok) {
     logEvent('allenamento', `salvato ${fmtDur(sess.data.t.length)}`);
-    const toStrava = Strava.enqueue(sess.id);
+    const toStrava = !sess.demo && Strava.enqueue(sess.id);
     resetRide(); renderHistory(); await openSession(sess.id, true);
     if (toStrava) Strava.sync();
   } else toast('Salvataggio non riuscito: l’allenamento resta recuperabile dallo Storico.');
 }
 async function persistSession(sess) {
-  const sum = Core.summarize(sess, S.profile);
   if (!(await db.set('s.' + sess.id, sess))) return false;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
-  const idx = store.get('sessions', []).filter(s => s.id !== sess.id);
-  idx.unshift({ id: sess.id, start: sess.start, name: sess.name, dur: sum.dur, dist: sum.dist, avgP: sum.avgP, np: sum.np, tss: sum.tss, avgH: sum.avgH, ...(sess.coachSent ? { sent: 1 } : {}) });
-  store.set('sessions', idx);
+  // se l'elenco non ci sta, si libera la bozza (l'allenamento intero è già in archivio) e si riprova
+  if (!addToIndex(sess)) { store.del('live'); addToIndex(sess); }
   return true;
+}
+function addToIndex(sess) {
+  const sum = Core.summarize(sess, S.profile);
+  const idx = store.get('sessions', []).filter(s => s.id !== sess.id);
+  idx.push({ id: sess.id, start: sess.start, name: sess.name, dur: sum.dur, dist: sum.dist, avgP: sum.avgP, np: sum.np, tss: sum.tss, avgH: sum.avgH, ...(sess.coachSent ? { sent: 1 } : {}), ...(sess.demo ? { demo: 1 } : {}) });
+  return store.set('sessions', idx.sort((a, b) => b.start - a.start));
 }
 // programma salvato con l'allenamento: etichetta e durata come sempre, più i watt (a, b) per il confronto nel report
 // Risultato del test a rampa nella scheda della sessione
@@ -2398,7 +2695,7 @@ function rampCard(sess) {
   const r = rampInfo(sess), ratio = r.prev ? sess.rampFtp / r.prev : 1;
   const note = ratio < 0.9 ? '<p class="g-warn">È molto più bassa della FTP di prima: se ti sei fermata prima dello sfinimento o non eri riposata, la stima esce bassa. Parlane con il coach prima di cambiarla.</p>'
     : ratio > 1.1 ? '<p class="g-warn">È molto più alta della FTP di prima: ottimo! Confrontala con il coach prima di cambiarla.</p>' : '';
-  return `<div class="card ok" id="rampRes"><b>FTP stimata: ${sess.rampFtp} W${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</b>
+  return `<div class="card ok" id="rampRes"><b>FTP stimata: ${esc(sess.rampFtp)} W${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</b>
     <p>Miglior minuto ${r.best} W${r.top ? `, ultimo gradino ${r.top} W` : ''}. FTP usata finora: ${r.prev} W.</p>${note}${rampCadNote(sess) ? `<p class="g-warn">${rampCadNote(sess)}</p>` : ''}
     <p class="muted">Con la nuova FTP tutti gli allenamenti dell’app si ricalibrano. Aggiornala anche su CoachPeaking (o comunicala al coach): gli allenamenti che importi da lì usano le percentuali della FTP.</p>
     <div class="row"><button class="btn primary" id="setFtp" ${S.profile.ftp === sess.rampFtp ? 'disabled' : ''}>${S.profile.ftp === sess.rampFtp ? `FTP già impostata a ${sess.rampFtp} W` : `Usa ${sess.rampFtp} W come FTP`}</button></div></div>`;
@@ -2406,15 +2703,21 @@ function rampCard(sess) {
 function savedSteps() { return R.wk ? R.wk.steps.map(s => ({ label: s.label, d: s.d, a: s.a, b: s.b, abs: !!s.abs, free: !!s.free })) : null; }
 function autosave() {
   if (!R.data || R.state === 'idle') return;
-  store.set('live', { start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp, steps: savedSteps(), events: R.events || [], data: R.data, rampFtp: R.rampFtp, cadEst: cadMostlyEst() });
+  store.set('live', { start: R.start, name: R.wk ? R.wk.name : 'Pedalata libera', ftp: S.profile.ftp, steps: savedSteps(), events: R.events || [], data: R.data, rampFtp: R.rampFtp, cadEst: cadMostlyEst(), ...(R.demo ? { demo: true } : {}),
+    // quel che serve per continuare dopo una chiusura improvvisa
+    live: { at: Date.now(), wk: R.wk, sec: R.sec, mode: R.mode, ergW: R.ergW, intensity: R.intensity, grade: R.grade, gear: R.gear, cadSrc: R.cadSrc } });
 }
 function cadMostlyEst() { const c = R.cadSrc || {}; return (c.est || 0) > (c.sensor || 0) + (c.trainer || 0); }
 
 /* ---------- UI: struttura ---------- */
-function toast(msg) {
+function toast(msg, act) {
   const t = $('toast');
-  t.textContent = msg; t.classList.add('show');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3800);
+  t.textContent = msg; t.classList.add('show'); t.classList.toggle('act', !!act);
+  if (act) {
+    const b = document.createElement('button'); b.textContent = act.label; t.append(' ', b);
+    b.onclick = () => { t.classList.remove('show', 'act'); act.fn(); };
+  }
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show', 'act'), act ? 6000 : 3800);
 }
 function sheet(html, { onMount, wide } = {}) {
   const wrap = document.createElement('div');
@@ -2571,7 +2874,7 @@ function renderRide(full) {
   if (R.wk) {
     if (step) {
       const next = R.wk.steps[loc.i + 1];
-      $('stepName').innerHTML = `<i style="background:${step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp)}"></i>${esc(step.label)}${step.cad ? ` <span class="muted">a ${step.cad} rpm</span>` : ''}`;
+      $('stepName').innerHTML = `<i style="background:${step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp)}"></i>${esc(step.label)}${step.cad ? ` <span class="muted">a ${esc(step.cad)} rpm</span>` : ''}`;
       $('stepNext').textContent = next ? `Poi ${fmtDur(next.d)} ${next.free ? 'libero' : 'a ' + Math.round(Core.stepTarget(next, 0, ftp) * R.intensity / 100) + ' W'}` : 'Ultimo blocco';
       $('stepLeft').textContent = fmtDur(loc.left);
       $('stepLeft').classList.toggle('soon', loc.left <= 5 && R.state === 'running');
@@ -2602,11 +2905,11 @@ function renderRide(full) {
   cadBox.classList.toggle('off', !!(step && step.cad && cn.v != null && Math.abs(cn.v - step.cad) > 8));
   // banner
   const b = $('banner');
-  if (R.banner) { b.hidden = false; b.dataset.kind = R.banner.kind; b.textContent = R.banner.text; b.classList.toggle('tap', !!R.banner.ios); } else b.hidden = true;
+  if (R.banner) { b.hidden = false; b.dataset.kind = R.banner.kind; b.textContent = R.banner.text; b.classList.toggle('tap', !!(R.banner.ios || R.banner.draft)); } else b.hidden = true;
   // grafico (1 volta al secondo)
   if (full || lastProfDraw !== R.sec) {
     lastProfDraw = R.sec;
-    if (R.wk) drawWorkout($('prof'), R.wk.steps, ftp, { cursor: R.state === 'idle' ? null : R.sec, trace: R.data ? R.data.p : null, span: R.sec });
+    if (R.wk) drawWorkout($('prof'), R.wk.steps, ftp, { cursor: R.state === 'idle' ? null : R.sec, trace: R.trace || (R.data ? R.data.p : null), span: R.sec });
     else drawFreeTrace($('prof'), R.data, ftp);
   }
   if (!full) return;
@@ -2764,12 +3067,31 @@ function bindRide() {
   $('devHr').onclick = connectHr;
   $('mCadBox').onclick = cadSheet;
   $('pickWorkout').onclick = pickWorkoutSheet;
-  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (R.mode !== b.dataset.mode) { logEvent('modalità', `${R.mode} → ${b.dataset.mode}${R.state !== 'idle' ? ' durante l’allenamento (' + fmtDur(R.sec) + ')' : ''}`); addEvent('mode', { v: b.dataset.mode }); } R.mode = b.dataset.mode; R.sent = null; renderRide(true); };
+  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (R.mode !== b.dataset.mode) { clearRescue(); logEvent('modalità', `${R.mode} → ${b.dataset.mode}${R.state !== 'idle' ? ' durante l’allenamento (' + fmtDur(R.sec) + ')' : ''}`); addEvent('mode', { v: b.dataset.mode }); } R.mode = b.dataset.mode; R.sent = null; renderRide(true); };
   const adj = (fn) => () => { fn(); R.sent = null; renderRide(true); };
   document.querySelectorAll('[data-erg]').forEach(b => b.onclick = adj(() => { const d = +b.dataset.erg; if (R.wk) { R.offset = clamp(R.offset + d, -300, 300); noteAdjust('offset'); } else R.ergW = clamp(R.ergW + d, 0, maxW()); }));
   document.querySelectorAll('[data-int]').forEach(b => b.onclick = adj(() => { R.intensity = clamp(R.intensity + +b.dataset.int, 50, 150); noteAdjust('intensity'); }));
   document.querySelectorAll('[data-grade]').forEach(b => b.onclick = adj(() => { R.grade = Math.round(clamp(R.grade + +b.dataset.grade, -10, 15) * 10) / 10; }));
   document.querySelectorAll('[data-gear]').forEach(b => b.onclick = adj(() => { R.gear = clamp(R.gear + +b.dataset.gear, 1, 11); }));
+  // tenendo premuto + o − il valore continua a cambiare, senza tanti tocchi
+  document.querySelectorAll('[data-erg],[data-int],[data-grade],[data-gear]').forEach(b => {
+    let t = null, held = false;
+    const stop = () => { clearTimeout(t); t = null; };
+    b.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      held = false; stop();
+      let n = 0;
+      const step = () => { if (!b.offsetParent || ++n > 80) return stop(); held = true; b.onclick(); t = setTimeout(step, 170); };   // si ferma anche se il pulsante sparisce
+      t = setTimeout(step, 450);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => b.addEventListener(n, stop));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('click', e => { if (held && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); b.blur(); } held = false; }, true);
+  });
+  // dopo un clic con mouse o dito il pulsante non resta selezionato: così Spazio mette sempre in pausa
+  $('v-ride').addEventListener('click', e => { const b = e.target.closest('button'); if (b && e.detail) b.blur(); });
+  $('bVoice').onclick = () => setVoice(S.profile.voice === false);
+  renderVoiceBtn();
   $('bStart').onclick = startRide;
   $('bPause').onclick = () => pauseRide();
   $('bResume').onclick = resumeRide;
@@ -2797,7 +3119,7 @@ function stepRows(steps) {
   return `<table class="tbl"><thead><tr><th>Blocco</th><th>Durata</th><th>Watt</th></tr></thead><tbody>${steps.map(s => {
     const a = Core.stepTarget(s, 0, ftp), b = Core.stepTarget(s, s.d, ftp);
     const w = s.free ? 'libero' : Math.round(a) === Math.round(b) ? `${Math.round(a)}` : `${Math.round(a)} → ${Math.round(b)}`;
-    return `<tr><td><i class="dot" style="background:${s.free ? 'var(--ink2)' : zoneColor((a + b) / 2 / ftp)}"></i>${esc(s.label)}${s.cad ? ` <span class="muted">${s.cad} rpm</span>` : ''}</td><td>${fmtDur(s.d)}</td><td>${w}</td></tr>`;
+    return `<tr><td><i class="dot" style="background:${s.free ? 'var(--ink2)' : zoneColor((a + b) / 2 / ftp)}"></i>${esc(s.label)}${s.cad ? ` <span class="muted">${esc(s.cad)} rpm</span>` : ''}</td><td>${fmtDur(s.d)}</td><td>${w}</td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function openWorkout(id) {
@@ -2845,7 +3167,7 @@ function importSheet() {
         try {
           const w = Core.parseWorkoutFile(text, name);
           const rec = { id: uid('w'), name: w.name, blocks: w.blocks, source: 'coach' };
-          S.custom.unshift(rec); store.set('workouts', S.custom);
+          S.custom.unshift(rec); if (!store.set('workouts', S.custom)) { S.custom.shift(); return; }
           close(); showView('workouts'); toast('Allenamento importato'); openWorkout(rec.id);
         } catch (e) { toast('Non riesco a leggerlo: ' + e.message); }
       };
@@ -2861,7 +3183,7 @@ function builder(src) {
   const fromInput = (b, v) => b.abs ? v : v / 100;
   const mins = s => Math.round(s / 60 * 100) / 100;
   const typeName = { ramp: 'Rampa', steady: 'Costante', int: 'Ripetute', free: 'Libero' };
-  const fld = (k, label, val, step = 1) => `<label class="fld"><span>${label}</span><input type="number" inputmode="decimal" step="${step}" data-k="${k}" value="${val ?? ''}"></label>`;
+  const fld = (k, label, val, step = 1) => `<label class="fld"><span>${label}</span><input type="number" inputmode="decimal" step="${step}" data-k="${k}" value="${esc(val ?? '')}"></label>`;
   const blockHtml = (b, i) => `<div class="blk" data-i="${i}"><div class="blk-h"><b>${i + 1}. ${typeName[b.t]}${b.label ? ' <span class="muted">' + esc(b.label) + '</span>' : ''}</b>
       <span class="blk-ctl"><button data-act="up" aria-label="Sposta su">↑</button><button data-act="down" aria-label="Sposta giù">↓</button><button data-act="del" aria-label="Elimina">✕</button></span></div><div class="flds">${
     b.t === 'int' ? fld('n', 'Volte', b.n) + fld('d1', 'Lavoro (min)', mins(b.d1), 0.25) + fld('p1', unit(b), pv(b, b.p1)) + fld('d2', 'Recupero (min)', mins(b.d2), 0.25) + fld('p2', unit(b), pv(b, b.p2)) + fld('cad1', 'Cadenza (opz.)', b.cad1)
@@ -2913,7 +3235,9 @@ function builder(src) {
       el.querySelector('#bSave').onclick = () => {
         if (!model.blocks.length) return toast('Aggiungi almeno un blocco');
         model.name = el.querySelector('#bName').value.trim() || 'Allenamento';
-        const rec = { id: model.id || uid('w'), name: model.name, blocks: model.blocks, source: model.source };
+        let rec;
+        try { rec = { ...Core.cleanWorkout({ name: model.name, blocks: model.blocks, source: model.source }), id: model.id || uid('w') }; }
+        catch (e) { return toast('Non posso salvarlo: ' + e.message); }
         const i = S.custom.findIndex(x => x.id === rec.id);
         if (i >= 0) S.custom[i] = rec; else S.custom.unshift(rec);
         store.set('workouts', S.custom);
@@ -2931,13 +3255,18 @@ function renderHistory() {
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - wd).getTime();
   const wk = idx.filter(s => s.start >= monday);
   $('weekSum').innerHTML = `<div><b>${wk.length}</b><span>uscite</span></div><div><b>${fmtMin(wk.reduce((a, s) => a + s.dur, 0))}</b><span>tempo</span></div><div><b>${fmt(wk.reduce((a, s) => a + (s.tss || 0), 0))}</b><span>TSS</span></div><div><b>${fmt(wk.reduce((a, s) => a + (s.dist || 0), 0) / 1000, 0)}</b><span>km</span></div>`;
-  const live = store.get('live', null);
-  $('histList').innerHTML = (live && R.state === 'idle' ? `<div class="card warn"><b>Allenamento non salvato</b><p>${fmtDate(live.start)}: ${fmtDur(live.data.t.length)} registrati prima che l’app si chiudesse.</p><div class="row"><button class="btn primary" id="recSave">Salva</button><button class="btn" id="recDrop">Scarta</button></div></div>` : '')
-    + (idx.length ? idx.map(s => `<button class="card sess" data-id="${s.id}"><div class="item-h"><b>${esc(s.name)}</b><span>${fmtDate(s.start)}</span></div>
-      <div class="meta"><span>${fmtDur(s.dur)}</span><span>${fmt(s.avgP)} W medi</span><span>NP ${fmt(s.np)}</span><span>TSS ${fmt(s.tss)}</span>${s.avgH ? `<span>${fmt(s.avgH)} bpm</span>` : ''}${s.sent ? '<span class="tag">Al coach</span>' : ''}</div></button>`).join('')
+  const live = liveDraft(), more = canContinue(live);
+  $('histList').innerHTML = (live && R.state === 'idle' ? `<div class="card warn"><b>Allenamento non salvato</b><p>${fmtDate(live.start)}: ${fmtDur(live.data.t.length)} registrati prima che l’app si chiudesse.</p><div class="row">${more ? '<button class="btn primary" id="recGo">Continua</button>' : ''}<button class="btn${more ? '' : ' primary'}" id="recSave">Salva</button><button class="btn" id="recDrop">Scarta</button></div></div>` : '')
+    + (idx.length ? idx.map(s => `<button class="card sess" data-id="${esc(s.id)}"><div class="item-h"><b>${esc(s.name)}</b><span>${fmtDate(s.start)}</span></div>
+      <div class="meta"><span>${fmtDur(s.dur)}</span><span>${fmt(s.avgP)} W medi</span><span>NP ${fmt(s.np)}</span><span>TSS ${fmt(s.tss)}</span>${s.avgH ? `<span>${fmt(s.avgH)} bpm</span>` : ''}${s.sent ? '<span class="tag">Al coach</span>' : ''}${s.demo ? '<span class="tag">Demo</span>' : ''}</div></button>`).join('')
       : `<p class="empty">Ancora nessun allenamento. Il primo che salvi comparirà qui, con tutte le statistiche e il file da mandare al coach.</p>`);
   if ($('recSave')) {
-    $('recSave').onclick = async () => { live.id = uid('s'); if (await persistSession(live)) { store.del('live'); R.banner = null; renderHistory(); toast('Allenamento recuperato'); } };
+    if (more) $('recGo').onclick = continueRide;
+    $('recSave').onclick = async () => {
+      const sess = draftSession(live);
+      if (!sess) { toast('La bozza è rovinata e non si può salvare'); return; }
+      if (await persistSession(sess)) { store.del('live'); R.banner = null; renderHistory(); toast('Allenamento recuperato'); if (!sess.demo && Strava.enqueue(sess.id)) Strava.sync(); }
+    };
     $('recDrop').onclick = () => { if (confirm('Scartare l’allenamento non salvato?')) { store.del('live'); renderHistory(); } };
   }
 }
@@ -2990,7 +3319,7 @@ function reportChart(sess, an, sum) {
   for (const c of [60, 120, 300, 600, 900, 1200, 1800, 3600]) { xt = c; if (n / c <= 10) break; }
   for (let v = 0; v <= yMax; v += ystep) grid += `<line x1="${L}" x2="${W - Rg}" y1="${r1(y(v))}" y2="${r1(y(v))}" class="gr"/><text x="${L - 6}" y="${r1(y(v)) + 4}" text-anchor="end">${v}</text>`;
   for (let t = 0; t <= n - 1; t += xt) grid += `<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="${T + ph}" y2="${T + ph + 4}" class="ax"/><text x="${r1(x(t))}" y="${H - 10}" text-anchor="middle">${t / 60}′</text>`;
-  const ftp = sess.ftp ? `<line x1="${L}" x2="${W - Rg}" y1="${r1(y(sess.ftp))}" y2="${r1(y(sess.ftp))}" class="ftp"/><text x="${W - Rg - 2}" y="${r1(y(sess.ftp)) - 4}" text-anchor="end" class="ftpt">FTP ${sess.ftp} W</text>` : '';
+  const ftp = sess.ftp ? `<line x1="${L}" x2="${W - Rg}" y1="${r1(y(sess.ftp))}" y2="${r1(y(sess.ftp))}" class="ftp"/><text x="${W - Rg - 2}" y="${r1(y(sess.ftp)) - 4}" text-anchor="end" class="ftpt">FTP ${esc(sess.ftp)} W</text>` : '';
   return `<svg class="rp-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Watt eseguiti${an.hasProgram ? ' e profilo programmato' : ''} nel tempo"><title>Watt nel tempo</title>
     <line x1="${L}" x2="${L}" y1="${T}" y2="${T + ph}" class="ax"/><line x1="${L}" x2="${W - Rg}" y1="${T + ph}" y2="${T + ph}" class="ax"/>${grid}${ftp}
     <path d="${area}" class="act-a"/><path d="${line}" class="act-l"/>${plan ? `<path d="${plan}" class="plan"/>` : ''}</svg>
@@ -3012,7 +3341,7 @@ function reportHtml(sess, sum, an) {
   const dt = new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const dtc = dt.charAt(0).toUpperCase() + dt.slice(1);
   const head = `<header class="rp-h"><h1>${esc(sess.name)}</h1><p class="rp-sub">${dtc}</p>
-    <p class="rp-meta"><span>Durata <b>${fmtDur(sum.dur)}</b></span><span>FTP usata <b>${sum.ftp} W</b></span><span>Potenza media <b>${fmt(sum.avgP)} W</b></span>${sum.hasHr ? `<span>FC media <b>${fmt(sum.avgH)} bpm</b></span>` : ''}${sum.avgC != null ? `<span>Cadenza media <b>${fmt(sum.avgC)} rpm${sess.cadEst ? ' (stimata)' : ''}</b></span>` : ''}</p>
+    <p class="rp-meta"><span>Durata <b>${fmtDur(sum.dur)}</b></span><span>FTP usata <b>${esc(sum.ftp)} W</b></span><span>Potenza media <b>${fmt(sum.avgP)} W</b></span>${sum.hasHr ? `<span>FC media <b>${fmt(sum.avgH)} bpm</b></span>` : ''}${sum.avgC != null ? `<span>Cadenza media <b>${fmt(sum.avgC)} rpm${sess.cadEst ? ' (stimata)' : ''}</b></span>` : ''}</p>
     ${sess.cadEst && sum.avgC != null ? '<p class="rp-warn">La cadenza è stimata dalla velocità del rullo, non misurata da un sensore.</p>' : ''}</header>`;
   const sec = (title, body, cls = '') => `<section class="rp-s ${cls}"><h2>${title}</h2>${body}</section>`;
   const parts = [head];
@@ -3020,7 +3349,7 @@ function reportHtml(sess, sum, an) {
   const ramp = !!sess.rampFtp;
   if (ramp) {
     const r = rampInfo(sess), cn = rampCadNote(sess);
-    parts.push(sec('Risultato del test', `<p class="rp-big"><b>${sess.rampFtp} W</b> FTP stimata${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</p>
+    parts.push(sec('Risultato del test', `<p class="rp-big"><b>${esc(sess.rampFtp)} W</b> FTP stimata${r.wkg ? ` · ${fmt(r.wkg, 2)} W/kg` : ''}</p>
       <p>Miglior minuto <b>${r.best} W</b>${r.top ? ` · ultimo gradino raggiunto <b>${r.top} W</b>` : ''} · FTP usata finora ${r.prev} W.</p>
       <p class="rp-fn">FTP stimata = 75% del miglior minuto (test a rampa: +${RAMP.inc} W ogni minuto fino allo sfinimento).</p>
       ${cn ? `<p class="rp-warn">${cn}</p>` : ''}`, 'rp-keep'));
@@ -3062,7 +3391,7 @@ function reportHtml(sess, sum, an) {
     parts.push(sec('Tempo nelle zone di potenza', `<table class="rp-t rp-z"><tbody>${Core.ZONES.map((zz, i) => `<tr><th>${zz.name}</th><td class="bar"><i style="width:${(z[i] / zt * 100).toFixed(1)}%"></i></td><td>${fmtMin(z[i])}</td></tr>`).join('')}</tbody></table>`, 'rp-keep'));
   }
   if (an.eventsRecorded) parts.push(sec('Modifiche e interruzioni', an.events.length ? `<ul class="rp-ev">${an.events.map(e => `<li>${esc(e.text)}</li>`).join('')}</ul>` : '<p>Nessuna modifica o interruzione registrata durante l’allenamento.</p>', 'rp-keep'));
-  parts.push(sec('Sforzo e note', `<div class="no-print rp-form"><label>Sforzo percepito (1–10) <input id="rpRpe" type="number" min="1" max="10" step="1" inputmode="numeric" value="${sess.rpe || ''}"></label>
+  parts.push(sec('Sforzo e note', `<div class="no-print rp-form"><label>Sforzo percepito (1–10) <input id="rpRpe" type="number" min="1" max="10" step="1" inputmode="numeric" value="${esc(sess.rpe || '')}"></label>
       <label>Note <textarea id="rpNote" rows="3" maxlength="600" placeholder="Come ti sei sentita, sensazioni, imprevisti…">${esc(sess.note || '')}</textarea></label></div><div id="rpFeel" class="print-only"></div>`, 'rp-keep rp-feel'));
   parts.push(an.hasProgram ? `<p class="rp-fn rp-foot">Nel calcolo del rispetto del programma non sono considerati i primi ${an.settle.long} secondi dei blocchi da ${an.settle.limit} secondi o più e i primi ${an.settle.short} secondi di quelli più brevi (tempo di salita del rullo).</p>` : '');
   return `<article class="rp">${parts.join('')}</article>`;
@@ -3116,7 +3445,7 @@ async function copyText(text) {
 /* ---------- Manda al coach ---------- */
 // Il file .FIT dell'allenamento (stesso codice per "File .FIT" e per "Manda al coach")
 function saveFit(sess, sum) {
-  return shareFile(new Blob([Core.buildFit(sess, sum)], { type: 'application/octet-stream' }), `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`);
+  return shareFile(new Blob([Core.buildFit(sess, sum)], { type: 'application/octet-stream' }), `${localDate(sess.start)}_${safeName(sess.name)}.fit`);
 }
 // "Segna come caricato/inviato": lo mette lei, l'app non può sapere se il file è arrivato
 async function markSent(sess, via) {
@@ -3172,7 +3501,7 @@ function coachSheet(sess, sum) {
       if (q('#cbAuto')) q('#cbAuto').onclick = Strava.openGuide;
       const subject = `Allenamento ${sess.name} del ${fmtDate(sess.start)}`;
       const send = async () => {
-        const text = coachText(sess, sum), file = new File([Core.buildFit(sess, sum)], `${new Date(sess.start).toISOString().slice(0, 10)}_${safeName(sess.name)}.fit`, { type: 'application/octet-stream' });
+        const text = coachText(sess, sum), file = new File([Core.buildFit(sess, sum)], `${localDate(sess.start)}_${safeName(sess.name)}.fit`, { type: 'application/octet-stream' });
         if (!window.rulloDesktop && isPhone() && navigator.canShare && navigator.canShare({ files: [file] })) {
           try { await navigator.share({ files: [file], title: subject, text }); } catch (e) { if (e.name !== 'AbortError') toast('Condivisione non riuscita: salva il file e mandalo a mano'); }
           return;
@@ -3219,6 +3548,7 @@ async function openSession(id, justSaved) {
     ${justSaved && S.profile.endMsg ? `<p class="dedica">${esc(S.profile.endMsg)}</p>` : ''}
     <h2>${sess.bday ? '🎂 ' : ''}${esc(sess.name)}</h2><p class="muted">${new Date(sess.start).toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
     ${justSaved ? `<div class="card"><b>Manda l’allenamento al coach</b><p>Ti guido passo passo: ci vuole un minuto.</p><div class="row"><button class="btn primary" id="shCoach2">Manda al coach</button></div></div>` : ''}
+    ${sess.demo ? '<p class="g-warn">Fatto in modalità demo: i dati sono simulati, quindi non parte verso Strava e CoachPeaking.</p>' : ''}
     ${sess.rampFtp ? rampCard(sess) : ''}
     <div class="stats">${stat(fmtDur(sum.dur), 'tempo')}${stat(fmt(sum.dist / 1000, 1), 'km')}${stat(fmt(sum.avgP), 'W medi')}${stat(fmt(sum.np), 'NP')}${stat(fmt(sum.IF, 2), 'IF')}${stat(fmt(sum.tss), 'TSS')}${stat(fmt(sum.kj), 'kJ')}${stat(fmt(sum.avgC), sess.cadEst ? 'rpm medi (stimati)' : 'rpm medi')}${stat(fmt(sum.maxP), 'W max')}${sum.hasHr ? stat(fmt(sum.avgH), 'bpm medi') + stat(fmt(sum.maxH), 'bpm max') : ''}${stat(fmt(sum.avgV, 1), 'km/h medi')}</div>
     <canvas class="chart" id="sChart"></canvas>
@@ -3277,6 +3607,7 @@ const Strava = (() => {
   const redirect = () => location.origin + location.pathname.replace(/index\.html$/, '');
   const netErr = e => e instanceof TypeError;
   let busy = false, retryT = null, mounted = null, last = null;
+  const fails = {};
 
   function connect() {
     if (!enabled()) return toast('Il collegamento a Strava non è configurato');
@@ -3338,7 +3669,7 @@ const Strava = (() => {
       store.set('strava', { access: d.access_token, refresh: d.refresh_token, exp: d.expires_at, name, auto: true });
       logEvent('strava', 'collegato');
       // gli allenamenti degli ultimi 3 giorni non ancora inviati partono subito
-      const dn = done(), recent = store.get('sessions', []).filter(s => Date.now() - s.start < 3 * 86400000 && !dn[s.id]).map(s => s.id);
+      const dn = done(), recent = store.get('sessions', []).filter(s => Date.now() - s.start < 3 * 86400000 && !dn[s.id] && !s.demo).map(s => s.id);
       if (recent.length) { store.set('strava.q', [...new Set([...queue(), ...recent])]); toast(`Strava collegato. Invio ${recent.length === 1 ? 'l’allenamento recente' : 'gli allenamenti recenti'}…`); }
       else toast('Strava collegato');
       openGuide();
@@ -3356,6 +3687,7 @@ const Strava = (() => {
   async function sendOne(id) {
     const sess = await db.get('s.' + id);
     if (!sess || !sess.data) return 'gone';
+    if (sess.demo) return 'demo';
     if (sess.data.t.length < 120) return 'short';
     const fit = Core.buildFit(sess, Core.summarize(sess, S.profile));
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -3365,9 +3697,9 @@ const Strava = (() => {
       fd.append('name', sess.name); fd.append('trainer', '1'); fd.append('external_id', 'rullo-' + sess.id);
       const r = await fetch(base() + '/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + tk }, body: fd });
       const d = await r.json().catch(() => ({}));
-      if (r.status === 401 && attempt === 0) { const a = acct(); a.exp = 0; store.set('strava', a); continue; }
+      if (r.status === 401 && attempt === 0) { const a = acct(); if (a) { a.exp = 0; store.set('strava', a); } continue; }
       if (r.status === 401) { const e = new Error('Strava non autorizza più l’app: ricollegalo dal Profilo'); e.auth = true; throw e; }
-      if (r.status === 429) throw new Error('Strava ha troppe richieste: riprovo più tardi');
+      if (r.status === 429) { const e = new Error('Strava ha troppe richieste: riprovo più tardi'); e.wait = true; throw e; }
       if (!r.ok || !d.id) throw new Error(d.message || d.error || 'errore ' + r.status);
       let up = d;
       for (let i = 0; i < 8 && !up.activity_id && !up.error; i++) {
@@ -3397,7 +3729,8 @@ const Strava = (() => {
         try {
           const res = await sendOne(id);
           store.set('strava.q', queue().filter(x => x !== id));
-          if (res === 'gone' || res === 'short') { logEvent('strava', `saltato ${id}: ${res === 'short' ? 'troppo breve' : 'non trovato'}`); continue; }
+          if (typeof res === 'string') { const why = { gone: 'non trovato', short: 'troppo breve', demo: 'dati simulati' }[res]; logEvent('strava', `saltato ${id}: ${why}`); if (!quiet) toast('Non inviato a Strava: ' + why); continue; }
+          delete fails[id];
           const dn = done(); dn[id] = { u: res.u, a: res.a, t: Date.now(), dup: !!res.dup }; store.set('strava.done', dn);
           try { const ss = await db.get('s.' + id); if (ss && !ss.coachSent) await markSent(ss, 'strava-auto'); } catch (e) { }
           last = { ok: true, t: Date.now() };
@@ -3407,10 +3740,12 @@ const Strava = (() => {
           const off = netErr(e);
           last = { ok: false, msg: off ? 'nessuna connessione' : e.message, t: Date.now() };
           logEvent('strava', `invio fallito ${id}: ${off ? 'rete' : e.message}`);
-          if (e.auth) { const b = acct(); b.bad = true; store.set('strava', b); }
-          if (!quiet || !off) toast(off ? 'Nessuna connessione: l’allenamento resta in coda e parte appena torna la rete' : 'Invio a Strava non riuscito: ' + e.message);
-          if (!e.auth) { clearTimeout(retryT); retryT = setTimeout(() => sync({ quiet: true }), 120000); }
-          break;
+          if (e.auth) { const b = acct(); if (b) { b.bad = true; store.set('strava', b); } }
+          fails[id] = (fails[id] || 0) + 1;
+          if (!quiet || (!off && fails[id] === 1)) toast(off ? 'Nessuna connessione: l’allenamento resta in coda e parte appena torna la rete' : 'Invio a Strava non riuscito: ' + e.message);
+          // si riprova da soli, sempre più di rado; un allenamento che Strava rifiuta non blocca quelli dopo
+          if (!e.auth) { clearTimeout(retryT); retryT = setTimeout(() => sync({ quiet: true }), Math.min(3600000, 120000 * 2 ** Math.min(5, fails[id] - 1))); }
+          if (off || e.auth || e.wait) break;
         }
       }
     } finally { busy = false; render(); }
@@ -3515,6 +3850,7 @@ function bindProfile() {
     P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked;
     store.set('profile', P);
     $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
+    if (!P.voice) hush(); renderVoiceBtn();
   };
   ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
   $('pRamp').onclick = () => { if (R.state !== 'idle') return toast('Termina prima l’allenamento in corso'); loadWorkout('p-ramp'); };
@@ -3526,17 +3862,24 @@ function bindProfile() {
   $('pImport').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const o = JSON.parse(await f.text());
-      if (o.app !== 'rullo') throw new Error('non è un backup di questa app');
-      if (!confirm(`Importare ${o.sessions.length} allenamenti svolti e ${o.workouts.length} allenamenti salvati? Quelli già presenti restano.`)) return;
-      Object.assign(S.profile, o.profile); store.set('profile', S.profile);
-      const ids = new Set(S.custom.map(w => w.id)); o.workouts.forEach(w => { if (!ids.has(w.id)) S.custom.push(w); }); store.set('workouts', S.custom);
+      let o; try { o = JSON.parse(await f.text()); } catch (err) { throw new Error('il file è rovinato'); }
+      if (!o || o.app !== 'rullo') throw new Error('non è un backup di questa app');
+      if (R.state !== 'idle') throw new Error('termina prima l’allenamento in corso');
+      // si importa solo quel che è integro e nel formato previsto
+      const arr = v => Array.isArray(v) ? v : [], tot = arr(o.sessions).length + arr(o.workouts).length;
+      const sessions = arr(o.sessions).map(s => Core.cleanSession(s)).filter(Boolean);
+      const workouts = arr(o.workouts).map(w => { try { const c = Core.cleanWorkout(w); if (!c.id) c.id = uid('w'); return c; } catch (err) { return null; } }).filter(Boolean);
+      const bad = tot - sessions.length - workouts.length;
+      if (!confirm(`Importare ${sessions.length} allenamenti svolti e ${workouts.length} allenamenti salvati? Quelli già presenti restano. Nome, FTP e peso diventano quelli del backup.${bad ? ` ${bad} voci rovinate verranno saltate.` : ''}`)) return;
+      S.profile = Core.cleanProfile(Object.assign({}, S.profile, Core.cleanProfile(o.profile, S.profile)), DEFAULT_PROFILE); store.set('profile', S.profile);
+      const ids = new Set(S.custom.map(w => w.id)); workouts.forEach(w => { if (!ids.has(w.id)) S.custom.push(w); }); store.set('workouts', S.custom);
       const have = new Set(store.get('sessions', []).map(s => s.id));
-      for (const s of o.sessions.filter(s => s && s.id && s.data && !have.has(s.id)).sort((a, b) => a.start - b.start)) await persistSession(s);
-      const idx = store.get('sessions', []).sort((a, b) => b.start - a.start); store.set('sessions', idx);
-      toast('Backup importato'); renderProfile();
+      let n = 0;
+      for (const s of sessions) if (!have.has(s.id) && await persistSession(s)) n++;
+      logEvent('archivio', `backup importato: ${n} allenamenti nuovi${bad ? `, ${bad} voci scartate` : ''}`);
+      toast('Backup importato'); renderProfile(); renderVoiceBtn();
     } catch (err) { toast('Backup non valido: ' + err.message); }
-    e.target.value = '';
+    finally { e.target.value = ''; }
   };
   const fillVoices = () => { const sel = $('pVoiceSel'), cur = S.profile.voiceName || ''; sel.innerHTML = '<option value="">Automatica (la più naturale)</option>' + itVoices().map(v => `<option value="${esc(v.name)}">${esc(v.name)}${v.localService ? '' : ' · online'}</option>`).join(''); sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''; };
   const voiceInfo = () => { fillVoices(); $('pVoiceInfo').textContent = !window.speechSynthesis ? 'Questo browser non ha la voce: resti con i soli bip.' : itVoice() ? 'Voce italiana trovata sul telefono.' : 'Voce italiana non trovata: se non senti nulla, installala dalle impostazioni di sintesi vocale del telefono.'; };
@@ -3675,10 +4018,17 @@ function registerSW() {
 }
 function bindKeys() {
   document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const top = [...document.querySelectorAll('.sheet-wrap')].pop();
+      if (top) { e.preventDefault(); top.querySelector('.sheet-x').click(); }
+      return;
+    }
     if (e.target.closest('input,textarea,select') || document.querySelector('.sheet-wrap,.welcome') || $('v-ride').hidden) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code === 'Space' && e.target.closest('button,a,label')) return;
     const click = sel => { const b = document.querySelector(sel); if (b && !b.hidden && !b.closest('[hidden]')) { b.click(); e.preventDefault(); } };
+    if (e.key === 'm' || e.key === 'M') { if (!e.repeat) setVoice(S.profile.voice === false); return; }
+    if (e.repeat && e.code === 'Space') return e.preventDefault();
     if (e.code === 'Space') click(R.state === 'idle' ? '#bStart' : R.state === 'running' ? '#bPause' : '#bResume');
     else if (e.key === 'ArrowUp') click($('adjSim').hidden ? '[data-erg="5"]' : '[data-grade="0.5"]');
     else if (e.key === 'ArrowDown') click($('adjSim').hidden ? '[data-erg="-5"]' : '[data-grade="-0.5"]');
@@ -3752,7 +4102,7 @@ function desktopModeHint() {
 /* ---------- Avvio ---------- */
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
-  registerSW(); bindKeys(); migrateSessions();
+  registerSW(); bindKeys(); migrateSessions().then(reconcileSessions).catch(e => logEvent('archivio', e.message));
   desktopModeHint();
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); };
   $('wkNew').onclick = () => builder(null);
@@ -3761,9 +4111,9 @@ function init() {
   $('histList').addEventListener('click', e => { const c = e.target.closest('.card.sess'); if (c) openSession(c.dataset.id); });
   bindRide(); bindProfile();
   renderDevices();
-  if (store.get('live', null)) R.banner = { text: 'C’è un allenamento non salvato: lo trovi in Storico.', kind: 'warn' };
+  if (liveDraft()) R.banner = canContinue(liveDraft()) ? { text: 'C’è un allenamento non salvato: tocca qui per continuarlo da dove eri, oppure salvalo dallo Storico.', kind: 'warn', draft: true } : { text: 'C’è un allenamento non salvato: lo trovi in Storico.', kind: 'warn' };
   else if (IS_IOS && !navigator.bluetooth) { R.banner = { text: 'Su iPhone il rullo si collega solo da Bluefy. Se ce l’hai già, apri questo indirizzo lì; altrimenti tocca qui per vedere come.', kind: 'warn', ios: true }; logEvent('app', 'iPhone senza Bluetooth: consigliata Bluefy'); }
-  $('banner').onclick = () => { if (R.banner && R.banner.ios) bluefySheet(); };
+  $('banner').onclick = () => { if (!R.banner) return; if (R.banner.ios) bluefySheet(); else if (R.banner.draft && R.state === 'idle') continueRide(); };
   showView('ride');
   desktopSetup();
   androidSetup();

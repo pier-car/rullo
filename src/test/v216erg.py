@@ -22,7 +22,7 @@ async def main():
         pg = await ctx.new_page(); errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto(URL); await pg.wait_for_timeout(500)
         await pg.evaluate(PREP)
-        ok('versione 2.16', await pg.evaluate("APP_VERSION") == '2.16')
+        ok('versione 2.16 o successiva', tuple(map(int, (await pg.evaluate("APP_VERSION")).split('.'))) >= (2, 16))
 
         # --- ERG libero a 200 W
         await pg.evaluate("R.mode='erg'; R.ergW=200; 0"); await pg.click('#bStart'); await pg.wait_for_timeout(2500)
