@@ -59,7 +59,7 @@ async def main():
         ok('stima: sotto 3 km/h vale 0', r['slow'] == 0)
         lab = await pg.evaluate("""(()=>{ const f=150, st=w=>({t:'steady',d:w[0],p:w[1]/f});
           return Core.expand([[600,72],[180,99],[120,125],[60,155],[60,99],[60,154],[300,72],[60,162],[600,71]].map(st)).map(s=>s.label) })()""")
-        ok('etichette: riscaldamento all’inizio', lab[0] == 'Riscaldamento' and lab[1] == 'Riscaldamento', lab)
+        ok('etichette: riscaldamento all’inizio, poi il nome della zona', lab[0] == 'Riscaldamento' and lab[1] == 'Fondo', lab)
         ok('etichette: defaticamento alla fine', lab[-1] == 'Defaticamento')
         ok('etichette: recupero tra le ripetute', lab[4] == 'Recupero' and lab[6] == 'Recupero')
         ok('etichette: lavoro con il nome della zona', lab[3] == 'Soglia' and lab[7] == 'VO2max')
