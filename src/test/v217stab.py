@@ -85,7 +85,7 @@ async def main():
             await pg.evaluate("connectDemo(); loadWorkout('p-ss'); 0"); await pg.wait_for_timeout(400)
             await pg.click('#bStart'); await pg.evaluate("R.sec=700; R.ms=700500; 0"); await pg.wait_for_timeout(3500)
             await pg.evaluate("Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true}); document.dispatchEvent(new Event('visibilitychange')); 0")
-            n = await pg.evaluate("[(store.get('live',null)||{data:{t:[]}}).data.t.length, R.data.t.length]")
+            n = await pg.evaluate("document.dispatchEvent(new Event('visibilitychange')), [(store.get('live',null)||{data:{t:[]}}).data.t.length, R.data.t.length]")
             ok('app in secondo piano: bozza salvata subito', n[0] == n[1], n)
             # chiusura improvvisa e ripresa
             await pg.evaluate("window.onbeforeunload=null; 0"); await pg.reload(); await pg.wait_for_timeout(600)
@@ -162,11 +162,11 @@ async def main():
             pg = await page(BLE)
             r = await pg.evaluate("typeof Core.sayText==='function' ? [Core.sayText('Ripetuta 1/4'), Core.sayText('3x10′ in Z2'), Core.sayText('Gradino 100 W'), Core.sayText('VO2max 30″')] : []")
             ok('nomi letti come si dicono', r == ['Ripetuta 1 di 4', '3 per 10 minuti in zona 2', 'Gradino 100 watt', 'Vu o due max 30 secondi'], r)
-            r = await pg.evaluate("[Core.sayLabel({label:'Anaerobico',d:10}), Core.sayLabel({label:'Anaerobico',d:60}), Core.sayLabel({label:'Tempo',d:180}), Core.sayLabel({label:'Soglia',d:300})]")
+            r = await pg.evaluate("[...Core.expand([{t:'steady',d:300,p:.5},{t:'steady',d:10,p:1.35},{t:'steady',d:60,p:1.35},{t:'steady',d:300,p:.5}]).slice(1,3).map(Core.sayLabel), Core.sayLabel({label:'Tempo',d:180}), Core.sayLabel({label:'Soglia',d:300})]")
             ok('zone dette in modo chiaro: sprint e ritmo medio', r == ['Sprint', 'Anaerobico', 'Ritmo medio', 'Soglia'], r)
             r = await pg.evaluate('''(()=>{ const old=R.wk, c=R.cue, said=[], ss=window.speechSynthesis, sp=ss.speak; ss.speak=u=>said.push(u.text);
               const st=(label,d,a)=>({label,d,a,b:a,abs:true}); busyUntil=0;
-              announceStep(st('Anaerobico',10,219),{i:1,tIn:0,left:10}); announceStep(st('Tempo',180,135),{i:2,tIn:0,left:180}); announceStep(st('Riscaldamento',60,118),{i:3,tIn:0,left:60}); ss.speak=sp; return said; })()''')
+              announceStep(st('Sprint',10,219),{i:1,tIn:0,left:10}); announceStep(st('Tempo',180,135),{i:2,tIn:0,left:180}); announceStep(st('Riscaldamento',60,118),{i:3,tIn:0,left:60}); ss.speak=sp; return said; })()''')
             ok('annunci: «Sprint!», «Ritmo medio», «un minuto»', r == ['Sprint! 219 watt.', 'Ritmo medio. 135 watt, per 3 minuti.', 'Riscaldamento. 118 watt, per un minuto.'], r)
             await pg.evaluate("R.mode='erg'; connectTrainer(); 0"); await pg.wait_for_timeout(1000)
             await pg.evaluate("R.wk={id:'t',name:'T',steps:Core.expand([{t:'steady',d:60,p:.7,cad:90},{t:'int',n:2,d1:700,p1:.9,d2:60,p2:.5},{t:'ramp',d:300,p0:.6,p1:.4,label:'Defaticamento'}])}; 0")

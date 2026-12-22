@@ -29,7 +29,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.18';
+const APP_VERSION = '2.19';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -213,6 +213,13 @@ function itVoice() { try { return Core.pickVoice(window.speechSynthesis.getVoice
 // pri: 'high' interrompe quel che sta dicendo (cambio blocco); 'low' (default) viene saltata se sta ancora parlando, così le frasi non si accavallano né si tagliano.
 // Restituisce true se la frase è partita.
 let sayT = null;
+// Le voci via internet (quelle naturali di Edge) partono in ritardo: lo si misura a ogni frase, per anticipare «Tra dieci secondi».
+let voiceLag = null;
+function voiceLead() {   // secondi di anticipo: ritardo della voce più il tempo di dire «tra dieci secondi»
+  const v = itVoice(), online = !!v && v.localService === false;
+  const lag = Math.max(online ? 800 : 0, voiceLag ?? (online ? 1500 : 300));
+  return Math.round((lag + 1200 / clamp(+S.profile.voiceRate || 1, 0.7, 1.3)) / 1000);
+}
 function say(text, pri, force) {
   if ((!S.profile.voice && !force) || !text) return false;
   try {
@@ -225,6 +232,11 @@ function say(text, pri, force) {
     u.rate = Math.max(0.7, Math.min(1.3, +S.profile.voiceRate || 1));
     const v = itVoice(); if (v) { u.voice = v; u.lang = v.lang; }
     lastUtter = u; busyUntil = now + Math.max(1500, text.length * 75 / u.rate);
+    u.onstart = () => {
+      const lag = clamp(performance.now() - now, 0, 4000), first = voiceLag == null;
+      voiceLag = first ? lag : voiceLag * 0.6 + lag * 0.4;
+      if (first) logEvent('voce', `${v ? v.name : 'predefinita'}: parte dopo ${Math.round(lag)} ms`);
+    };
     u.onend = () => { if (lastUtter === u) busyUntil = Math.min(busyUntil, performance.now() + 300); };
     clearTimeout(sayT);
     if (ss.paused) ss.resume();
@@ -1074,16 +1086,21 @@ function bdayCandles() {
   const el = $('bday'); if (!el) return;
   const B = R.state !== 'idle' ? R.bday : null;
   el.hidden = !B;
-  if (B) el.innerHTML = `<span>🎂</span>${B.climbs.map(i => `<span class="${B.done.includes(i) ? 'out' : ''}" title="${B.done.includes(i) ? 'conquistato' : 'da conquistare'}">🍦</span>`).join('')}`;
+  if (!B) { el._h = ''; return; }
+  const h = `<span>🎂</span>${B.climbs.map(i => `<span class="${B.done.includes(i) ? 'out' : ''}" title="${B.done.includes(i) ? 'conquistato' : 'da conquistare'}">🍦</span>`).join('')}`;
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }   // solo quando cambia: se no l'animazione ricomincia di continuo
 }
 
 const wOf = (st, t) => Math.round(Core.stepTarget(st, t, S.profile.ftp) * R.intensity / 100);
+// blocco identico a quello prima (stesso nome, stessi watt): per chi pedala non cambia nulla
+function sameStep(a, b) { return !!(a && b) && a.label === b.label && !!a.free === !!b.free && a.cad === b.cad && (a.free || (wOf(a, a.d) === wOf(b, 0) && wOf(b, 0) === wOf(b, b.d))); }
 function announceStep(step, loc, extra = '') {
   const first = loc.i === 0, who = first && S.profile.name ? S.profile.name + ', ' : '';
   let lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
   if (first && R.bday) lead = `${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Si parte. `;
   lead += extra;
   const lab = Core.sayLabel(step);
+  if (!extra && !step.free && loc.tIn <= 5 && R.wk && sameStep(R.wk.steps[loc.i - 1], step)) { say(`Si continua a ${wOf(step, 0)} watt, ancora ${Core.sayDur(step.d)}.`, 'high'); return; }
   if (step.free) { say(`${lead}${lab}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
   const late = loc.tIn > 5, dur = late ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d);   // ripresa a blocco già iniziato
   const a = wOf(step, 0), z = wOf(step, step.d);
@@ -1094,9 +1111,11 @@ function announceStep(step, loc, extra = '') {
 function coachCues(step, loc, p, c, hasCad) {
   const q = R.cue, tg = targetW();
   const erg = ergActive();
-  if (loc.left === 10 && step.d >= 25) {
+  if (step.d >= 25 && q.ten !== loc.i && loc.left <= 10 + (S.profile.voice ? voiceLead() : 0) && loc.left >= 8) {
+    q.ten = loc.i;
     const nx = R.wk.steps[loc.i + 1];
-    if (nx) say(`Tra dieci secondi. ${Core.sayLabel(nx)}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
+    if (sameStep(step, nx)) { /* nessun cambio da annunciare */ }
+    else if (nx) say(`Tra dieci secondi. ${Core.sayLabel(nx)}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
     else if (!R.bday) say('Ultimi dieci secondi.', 'high');
   }
   // riferimenti nei blocchi lunghi: metà e ultimo minuto (se sta parlando, si riprova nei secondi dopo)
@@ -1115,7 +1134,7 @@ function coachCues(step, loc, p, c, hasCad) {
     if (st) {
       if (st.state === 'ok') {
         q.inz++; q.out = 0;
-        if (q.inz >= 3 && (!q.reached || q.wasOut) && say(q.reached ? 'Di nuovo in zona.' : 'In zona.', 'high')) {
+        if (q.inz >= 3 && (!q.reached || q.wasOut) && q.ten !== loc.i && say(q.reached ? 'Di nuovo in zona.' : 'In zona.', 'high')) {
           beep(1320, 0.12); q.reached = true; q.wasOut = false; q.lastTrack = R.sec;
         }
       } else if (st.state !== 'near') {
@@ -1136,7 +1155,7 @@ function coachCues(step, loc, p, c, hasCad) {
   if (S.profile.cheer && !step.free && tg > 0 && R.sec - q.lastCheer >= 150 && R.sec - q.lastTrack >= 8) {
     const hard = tg >= S.profile.ftp * 0.75, mid = step.d >= 120 && loc.tIn >= step.d / 2 && loc.left > 40;
     const ch = (end, n) => R.bday ? (end ? BDAY.cheersEnd : BDAY.cheers)[n % (end ? BDAY.cheersEnd : BDAY.cheers).length] : Core.cheer(end, n);
-    if (loc.left <= 30 && loc.left > 8 && step.d >= 90 && hard) { if (say(ch(true, q.n))) { q.lastCheer = R.sec; q.n++; } }
+    if (loc.left <= 30 && loc.left > 17 && step.d >= 90 && hard) { if (say(ch(true, q.n))) { q.lastCheer = R.sec; q.n++; } }
     else if (hard && mid) { const ph = ch(false, q.n); const nm = S.profile.name && q.n % 3 === 1; if (say(nm ? S.profile.name + ', ' + ph.charAt(0).toLowerCase() + ph.slice(1) : ph)) { q.lastCheer = R.sec; q.n++; } }
   }
 }
@@ -1167,7 +1186,9 @@ function onSecond() {
   D.g.push(tg != null ? Math.round(tg) : null); D.st.push(R.wk ? (loc ? loc.i : -1) : null);
   if (R.trace) R.trace[R.sec] = Math.round(p);
 
-  try { rideCues(loc, cn, p, c, hasCad); } catch (e) { cueError(e); }   // un intoppo in voce o messaggi non deve toccare la registrazione
+  // questa funzione chiude il secondo appena passato: voce e bip riguardano quello che comincia, lo stesso che si legge sullo schermo
+  const next = R.wk && R.rampFtp == null ? Core.locate(R.wk.steps, R.sec + 1) : null;
+  try { rideCues(next, cn, p, c, hasCad); } catch (e) { cueError(e); }   // un intoppo in voce o messaggi non deve toccare la registrazione
   if (R.rescue && !ergActive()) clearRescue();
   rideGuard(loc, cn, p, c, hasCad, ok);
   if (R.sec % 15 === 0) autosave();
@@ -1177,14 +1198,14 @@ function rideCues(loc, cn, p, c, hasCad) {
   // cambio step e segnali acustici
   if (R.wk) {
     if (loc && loc.i !== R.stepIdx) {
-      if (R.stepIdx !== -1) beep(1175, 0.35);
+      if (R.stepIdx !== -1 && !sameStep(R.wk.steps[loc.i - 1], R.wk.steps[loc.i])) beep(1175, 0.35);
       R.stepIdx = loc.i; R.offset = 0; R.sent = null;
       if (R.cue) { R.cue.reached = false; R.cue.out = 0; R.cue.inz = 0; R.cue.wasOut = false; }
       if (R.wk.rampTest) rampAnnounce(loc); else announceStep(R.wk.steps[loc.i], loc, bdayOnStep(loc));
     }
     if (R.cue && loc && R.state === 'running') { if (R.wk.rampTest) rampCues(loc, cn.v); else coachCues(R.wk.steps[loc.i], loc, p, c, hasCad); }
     bdayTick();
-    if (loc && loc.left <= 3 && loc.left >= 1 && Core.locate(R.wk.steps, R.sec + loc.left)) beep(880, 0.09);
+    if (loc && loc.left <= 3 && loc.left >= 1 && !sameStep(R.wk.steps[loc.i], R.wk.steps[loc.i + 1])) beep(880, 0.09);
     if (!loc && !R.wkDone && R.wk.rampTest && R.rampFtp == null) endRampTest();
     if (!loc && !R.wkDone) {
       R.wkDone = true; R.stepIdx = -1; beep(1175, 0.6);
@@ -1635,7 +1656,7 @@ function renderRide(full) {
   if (R.wk) {
     if (step) {
       const next = R.wk.steps[loc.i + 1];
-      $('stepName').innerHTML = `<i style="background:${step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp)}"></i>${esc(step.label)}${step.cad ? ` <span class="muted">a ${esc(step.cad)} rpm</span>` : ''}`;
+      $('stepName').innerHTML = `<i style="background:${step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp)}"></i>${esc(Core.sayLabel(step))}${step.cad ? ` <span class="muted">a ${esc(step.cad)} rpm</span>` : ''}`;
       $('stepNext').textContent = next ? `Poi ${fmtDur(next.d)} ${next.free ? 'libero' : 'a ' + Math.round(Core.stepTarget(next, 0, ftp) * R.intensity / 100) + ' W'}` : 'Ultimo blocco';
       $('stepLeft').textContent = fmtDur(loc.left);
       $('stepLeft').classList.toggle('soon', loc.left <= 5 && R.state === 'running');
@@ -1767,7 +1788,7 @@ const Mini = (() => {
       const next = R.wk.steps[loc.i + 1];
       f.left.textContent = fmtDur(loc.left);
       f.left.classList.toggle('soon', loc.left <= 5 && st === 'running');
-      f.step.textContent = step.label + (next ? ` · poi ${next.free ? 'libero' : Math.round(Core.stepTarget(next, 0, ftp) * R.intensity / 100) + ' W'}` : ' · ultimo blocco');
+      f.step.textContent = Core.sayLabel(step) + (next ? ` · poi ${next.free ? 'libero' : Math.round(Core.stepTarget(next, 0, ftp) * R.intensity / 100) + ' W'}` : ' · ultimo blocco');
       f.bar.style.width = `${clamp(loc.tIn / step.d, 0, 1) * 100}%`;
       f.bar.style.background = step.free ? 'var(--ink2)' : zoneColor(Core.stepTarget(step, loc.tIn, ftp) / ftp);
     } else {
@@ -1880,7 +1901,7 @@ function stepRows(steps) {
   return `<table class="tbl"><thead><tr><th>Blocco</th><th>Durata</th><th>Watt</th></tr></thead><tbody>${steps.map(s => {
     const a = Core.stepTarget(s, 0, ftp), b = Core.stepTarget(s, s.d, ftp);
     const w = s.free ? 'libero' : Math.round(a) === Math.round(b) ? `${Math.round(a)}` : `${Math.round(a)} → ${Math.round(b)}`;
-    return `<tr><td><i class="dot" style="background:${s.free ? 'var(--ink2)' : zoneColor((a + b) / 2 / ftp)}"></i>${esc(s.label)}${s.cad ? ` <span class="muted">${esc(s.cad)} rpm</span>` : ''}</td><td>${fmtDur(s.d)}</td><td>${w}</td></tr>`;
+    return `<tr><td><i class="dot" style="background:${s.free ? 'var(--ink2)' : zoneColor((a + b) / 2 / ftp)}"></i>${esc(Core.sayLabel(s))}${s.cad ? ` <span class="muted">${esc(s.cad)} rpm</span>` : ''}</td><td>${fmtDur(s.d)}</td><td>${w}</td></tr>`;
   }).join('')}</tbody></table>`;
 }
 function openWorkout(id) {

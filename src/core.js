@@ -156,8 +156,8 @@ const Core = (() => {
   }
 
   // Gli allenamenti del coach (CoachPeaking) arrivano come semplici blocchi costanti, senza nomi.
-  // I blocchi facili all'inizio diventano "Riscaldamento", quelli alla fine "Defaticamento",
-  // quelli facili e brevi accanto a un blocco di lavoro "Recupero".
+  // I blocchi facili all'inizio diventano "Riscaldamento", quelli alla fine "Defaticamento", quelli facili accanto
+  // a un blocco di lavoro "Recupero". Dal 65% in su un blocco tiene il nome della sua zona ("Fondo"): non è più riposo.
   function autoLabels(steps) {
     const easy = s => s.auto && !s.abs && !s.free && Math.max(s.a, s.b) < 0.76;
     const hard = s => s && !s.free && !s.abs && Math.max(s.a, s.b) >= 0.85;
@@ -165,12 +165,15 @@ const Core = (() => {
     if (n < 3) return;
     let i = 0;
     // un blocco facile lungo (oltre 20 minuti, per esempio 50' in Z2) è lavoro di fondo, non riscaldamento
-    const warm = s => easy(s) && s.d <= 1200;
-    while (i < n - 1 && warm(steps[i])) { steps[i].label = 'Riscaldamento'; i++; }
+    const light = s => Math.max(s.a, s.b) < 0.65;
+    const warm = (s, edge) => easy(s) && s.d <= 1200 && (edge || light(s));
+    while (i < n - 1 && warm(steps[i], i === 0)) { steps[i].label = 'Riscaldamento'; i++; }
     let j = n - 1;
-    while (j > i && warm(steps[j])) { steps[j].label = 'Defaticamento'; j--; }
+    while (j > i && warm(steps[j], j === n - 1)) { steps[j].label = 'Defaticamento'; j--; }
     for (let k = i; k <= j; k++) {
-      if (easy(steps[k]) && steps[k].d <= 600 && (hard(steps[k - 1]) || hard(steps[k + 1]))) steps[k].label = 'Recupero';
+      const s = steps[k], h0 = hard(steps[k - 1]), h1 = hard(steps[k + 1]);
+      if (easy(s) && s.d <= 600 && (light(s) ? h0 || h1 : h0 && h1 && s.d <= 300)) s.label = 'Recupero';
+      if (s.auto && !s.abs && s.d <= 20 && s.a >= 1.2) s.label = 'Sprint';
     }
   }
 
@@ -666,11 +669,9 @@ const Core = (() => {
   }
   // Watt detti a voce: arrotondati a 5 (mai meno di 5), così non suona da robot.
   const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
-  // nomi delle zone come si dicono: «Tempo» fa pensare ai minuti, e 10 secondi di «Anaerobico» sono uno sprint
+  // nome del blocco durante l'allenamento, uguale a voce e sullo schermo: «Tempo» fa pensare ai minuti
   function sayLabel(step) {
-    const l = step.label || '';
-    if (l === 'Tempo') return 'Ritmo medio';
-    return l === 'Anaerobico' && step.d <= 20 ? 'Sprint' : l;
+    return step.label === 'Tempo' ? 'Ritmo medio' : step.label || '';
   }
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
