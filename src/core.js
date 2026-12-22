@@ -634,7 +634,7 @@ const Core = (() => {
     s = Math.round(s);
     if (s < 60) return s + ' secondi';
     const m = Math.floor(s / 60), r = s % 60;
-    return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
+    return (m === 1 ? 'un minuto' : m + ' minuti') + (r ? ' e ' + r : '');
   }
   // Le etichette scritte non sempre si leggono bene: «Ripetuta 1/4» → «Ripetuta 1 di 4», «3×10′» → «3 per 10 minuti».
   function sayText(s) {
@@ -642,11 +642,11 @@ const Core = (() => {
       .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => `${a} ${+a <= +b ? 'di' : 'e'} ${b}`).replace(/(\d)\s*[x×]\s*(?=\d)/gi, '$1 per ')
       .replace(/(\d)\s*[′']/g, '$1 minuti').replace(/(\d)\s*[″"]/g, '$1 secondi')
       .replace(/(\d)\s*W\b/g, '$1 watt').replace(/(\d)\s*rpm\b/gi, '$1 pedalate al minuto')
-      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'VO2 max')
+      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'Vu o due max')
       .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/_+/g, ' ').replace(/ {2,}/g, ' ').trim();
   }
   const CHEERS = ['Ottimo ritmo.', 'Stai andando bene, continua così.', 'Pedalata fluida: respira e rilassa le spalle.', 'Sei in controllo.', 'Bel lavoro, mantieni questo ritmo.', 'Molto bene, la costanza paga.'];
-  const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, dai tutto.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
+  const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, resta regolare.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
   // Voce italiana migliore tra quelle del telefono: se l'utente ne ha scelta una, quella; altrimenti la più naturale (premium/enhanced/neural, poi locale).
   function voiceScore(v) {
     const n = (v.name || '') + ' ' + (v.voiceURI || '');
@@ -666,9 +666,15 @@ const Core = (() => {
   }
   // Watt detti a voce: arrotondati a 5 (mai meno di 5), così non suona da robot.
   const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
+  // nomi delle zone come si dicono: «Tempo» fa pensare ai minuti, e 10 secondi di «Anaerobico» sono uno sprint
+  function sayLabel(step) {
+    const l = step.label || '';
+    if (l === 'Tempo') return 'Ritmo medio';
+    return l === 'Anaerobico' && step.d <= 20 ? 'Sprint' : l;
+  }
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
-  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, sayLabel, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();

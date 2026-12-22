@@ -29,7 +29,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.17';
+const APP_VERSION = '2.18';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1083,10 +1083,11 @@ function announceStep(step, loc, extra = '') {
   let lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
   if (first && R.bday) lead = `${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Si parte. `;
   lead += extra;
-  if (step.free) { say(`${lead}${step.label}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
+  const lab = Core.sayLabel(step);
+  if (step.free) { say(`${lead}${lab}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
   const late = loc.tIn > 5, dur = late ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d);   // ripresa a blocco già iniziato
   const a = wOf(step, 0), z = wOf(step, step.d);
-  const body = Math.abs(z - a) >= 5 ? `${step.label}. ${z > a ? 'A salire' : 'A scendere'} da ${a} a ${z} watt, ${dur}.` : step.d < 30 ? `${step.label}. ${a} watt.` : `${step.label}. ${a} watt, ${late ? '' : 'per '}${dur}.${step.cad ? ` Cadenza ${step.cad}.` : ''}`;
+  const body = Math.abs(z - a) >= 5 ? `${lab}. ${z > a ? 'A salire' : 'A scendere'} da ${a} a ${z} watt, ${dur}.` : step.d < 30 ? `${lab}${lab === 'Sprint' ? '!' : '.'} ${a} watt.` : `${lab}. ${a} watt, ${late ? '' : 'per '}${dur}.${step.cad ? ` Cadenza ${step.cad}.` : ''}`;
   say(lead + body, 'high');
 }
 // Segnali mentre pedali: sei in zona o no, avviso 10 secondi prima del cambio, incoraggiamenti.
@@ -1095,7 +1096,7 @@ function coachCues(step, loc, p, c, hasCad) {
   const erg = ergActive();
   if (loc.left === 10 && step.d >= 25) {
     const nx = R.wk.steps[loc.i + 1];
-    if (nx) say(`Tra dieci secondi. ${nx.label}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
+    if (nx) say(`Tra dieci secondi. ${Core.sayLabel(nx)}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
     else if (!R.bday) say('Ultimi dieci secondi.', 'high');
   }
   // riferimenti nei blocchi lunghi: metà e ultimo minuto (se sta parlando, si riprova nei secondi dopo)
@@ -1259,7 +1260,7 @@ function rampAnnounce(loc) {
     const who = S.profile.name ? S.profile.name + ', s' : 'S';
     say(`${who}i parte. Cinque minuti di riscaldamento, da 60 a ${RAMP.start} watt. Cadenza tra 85 e 95, il rullo regola i watt da solo.`, 'high');
   } else if (loc.i === 1) {
-    say(`Inizia il test: ${w} watt. Ogni minuto più ${RAMP.inc}. Vai finché ce la fai.`, 'high');
+    say(`Inizia il test: ${w} watt. Ogni minuto si sale di ${RAMP.inc} watt. Vai finché ce la fai.`, 'high');
   } else {
     const hard = w >= (S.profile.ftp || 150) * 0.9;
     say(hard ? `${w} watt. ${RAMP_CHEERS[(loc.i - 2) % RAMP_CHEERS.length]}` : `${w} watt.`, 'high');

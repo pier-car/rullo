@@ -15,7 +15,7 @@ async def main():
         await pg.evaluate("document.querySelectorAll('.welcome,.guide').forEach(e=>e.remove()); store.set('welcomed',true); store.set('connectedOnce',true)")
         # logica pura
         r = await pg.evaluate("[Core.powerStatus([110,111,109,110,110],110).state, Core.powerStatus([80,80,80,80],110).state, Core.powerStatus([140,140,140,140],110).state, Core.powerStatus([103,103,103,103],110).state, Core.sayDur(90), Core.sayDur(300), Core.sayDur(45)]")
-        ok('powerStatus e sayDur', r == ['ok', 'low', 'high', 'near', '1 minuto e 30', '5 minuti', '45 secondi'], r)
+        ok('powerStatus e sayDur', r == ['ok', 'low', 'high', 'near', 'un minuto e 30', '5 minuti', '45 secondi'], r)
         ok('profilo: voce e incoraggiamenti attivi di default', await pg.evaluate("S.profile.voice === true && S.profile.cheer === true"))
         # allenamento con rullo di prova: 20 s di riscaldamento poi 150 s al 100% FTP (150 W)
         await pg.evaluate("""() => { S.profile.name='Giulia'; S.profile.ftp=150; R.wk={id:'t',name:'Prova',steps:Core.expand([{t:'steady',d:20,p:.5,label:'Riscaldamento'},{t:'steady',d:200,p:1,label:'Soglia'}])}; R.mode='erg'; renderRide(true); }""")

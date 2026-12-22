@@ -53,7 +53,7 @@ async def main():
         # inizio della rampa
         await pg.evaluate("window.__said=[]; R.sec=300; R.ms=300500"); await pg.wait_for_timeout(1500)
         said = await pg.evaluate("window.__said")
-        ok('minuto 5: «Inizia il test: 100 watt. Ogni minuto più 20.»', any(t.startswith('Inizia il test: 100 watt. Ogni minuto più 20.') for t in said), said)
+        ok('minuto 5: «Inizia il test: 100 watt. Ogni minuto si sale di 20 watt.»', any(t.startswith('Inizia il test: 100 watt. Ogni minuto si sale di 20 watt.') for t in said), said)
         ok('obiettivo 100 W', await pg.evaluate("Math.round(targetW())") == 100)
         # nessun preavviso «tra dieci secondi» (sarebbe ripetuto ogni minuto)
         await pg.evaluate("window.__said=[]; R.sec=467; R.ms=467500"); await pg.wait_for_timeout(3200)
