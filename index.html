@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-DbtnFj1nSyt8/yM5jevBm/Q2FzwrbZv1M4opKzQn1IU=' 'sha256-SCg+01AoS2a1SVe8nI4O3qsbWXy4vAKnE4tGHTcL2fE='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-VXeW0V0cOX51lqyWTuss7y/5JQBvtCD0u2kr5tsW6v8=' 'sha256-V35Dv2lcR0SzfYGsXSJsnnXioNGd68LYcZU7uZ9p5dk='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1196,7 +1196,7 @@ const Core = (() => {
     s = Math.round(s);
     if (s < 60) return s + ' secondi';
     const m = Math.floor(s / 60), r = s % 60;
-    return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
+    return (m === 1 ? 'un minuto' : m + ' minuti') + (r ? ' e ' + r : '');
   }
   // Le etichette scritte non sempre si leggono bene: «Ripetuta 1/4» → «Ripetuta 1 di 4», «3×10′» → «3 per 10 minuti».
   function sayText(s) {
@@ -1204,11 +1204,11 @@ const Core = (() => {
       .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => `${a} ${+a <= +b ? 'di' : 'e'} ${b}`).replace(/(\d)\s*[x×]\s*(?=\d)/gi, '$1 per ')
       .replace(/(\d)\s*[′']/g, '$1 minuti').replace(/(\d)\s*[″"]/g, '$1 secondi')
       .replace(/(\d)\s*W\b/g, '$1 watt').replace(/(\d)\s*rpm\b/gi, '$1 pedalate al minuto')
-      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'VO2 max')
+      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'Vu o due max')
       .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/_+/g, ' ').replace(/ {2,}/g, ' ').trim();
   }
   const CHEERS = ['Ottimo ritmo.', 'Stai andando bene, continua così.', 'Pedalata fluida: respira e rilassa le spalle.', 'Sei in controllo.', 'Bel lavoro, mantieni questo ritmo.', 'Molto bene, la costanza paga.'];
-  const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, dai tutto.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
+  const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, resta regolare.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
   // Voce italiana migliore tra quelle del telefono: se l'utente ne ha scelta una, quella; altrimenti la più naturale (premium/enhanced/neural, poi locale).
   function voiceScore(v) {
     const n = (v.name || '') + ' ' + (v.voiceURI || '');
@@ -1228,9 +1228,15 @@ const Core = (() => {
   }
   // Watt detti a voce: arrotondati a 5 (mai meno di 5), così non suona da robot.
   const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
+  // nomi delle zone come si dicono: «Tempo» fa pensare ai minuti, e 10 secondi di «Anaerobico» sono uno sprint
+  function sayLabel(step) {
+    const l = step.label || '';
+    if (l === 'Tempo') return 'Ritmo medio';
+    return l === 'Anaerobico' && step.d <= 20 ? 'Sprint' : l;
+  }
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
-  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, sayLabel, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();
@@ -1269,7 +1275,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.17';
+const APP_VERSION = '2.18';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -2323,10 +2329,11 @@ function announceStep(step, loc, extra = '') {
   let lead = first ? who + (who ? 'si parte' : 'Si parte') + '. ' : '';
   if (first && R.bday) lead = `${R.bday.day === 18 ? 'Buon compleanno' : 'Auguri ancora'}${bdayName()}! Si parte. `;
   lead += extra;
-  if (step.free) { say(`${lead}${step.label}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
+  const lab = Core.sayLabel(step);
+  if (step.free) { say(`${lead}${lab}. Pedala libera, ${loc.tIn > 5 ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d)}.`, 'high'); return; }
   const late = loc.tIn > 5, dur = late ? 'ancora ' + Core.sayDur(loc.left) : Core.sayDur(step.d);   // ripresa a blocco già iniziato
   const a = wOf(step, 0), z = wOf(step, step.d);
-  const body = Math.abs(z - a) >= 5 ? `${step.label}. ${z > a ? 'A salire' : 'A scendere'} da ${a} a ${z} watt, ${dur}.` : step.d < 30 ? `${step.label}. ${a} watt.` : `${step.label}. ${a} watt, ${late ? '' : 'per '}${dur}.${step.cad ? ` Cadenza ${step.cad}.` : ''}`;
+  const body = Math.abs(z - a) >= 5 ? `${lab}. ${z > a ? 'A salire' : 'A scendere'} da ${a} a ${z} watt, ${dur}.` : step.d < 30 ? `${lab}${lab === 'Sprint' ? '!' : '.'} ${a} watt.` : `${lab}. ${a} watt, ${late ? '' : 'per '}${dur}.${step.cad ? ` Cadenza ${step.cad}.` : ''}`;
   say(lead + body, 'high');
 }
 // Segnali mentre pedali: sei in zona o no, avviso 10 secondi prima del cambio, incoraggiamenti.
@@ -2335,7 +2342,7 @@ function coachCues(step, loc, p, c, hasCad) {
   const erg = ergActive();
   if (loc.left === 10 && step.d >= 25) {
     const nx = R.wk.steps[loc.i + 1];
-    if (nx) say(`Tra dieci secondi. ${nx.label}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
+    if (nx) say(`Tra dieci secondi. ${Core.sayLabel(nx)}${nx.free ? ', libero' : ', ' + wOf(nx, 0) + ' watt'}.`, 'high');
     else if (!R.bday) say('Ultimi dieci secondi.', 'high');
   }
   // riferimenti nei blocchi lunghi: metà e ultimo minuto (se sta parlando, si riprova nei secondi dopo)
@@ -2499,7 +2506,7 @@ function rampAnnounce(loc) {
     const who = S.profile.name ? S.profile.name + ', s' : 'S';
     say(`${who}i parte. Cinque minuti di riscaldamento, da 60 a ${RAMP.start} watt. Cadenza tra 85 e 95, il rullo regola i watt da solo.`, 'high');
   } else if (loc.i === 1) {
-    say(`Inizia il test: ${w} watt. Ogni minuto più ${RAMP.inc}. Vai finché ce la fai.`, 'high');
+    say(`Inizia il test: ${w} watt. Ogni minuto si sale di ${RAMP.inc} watt. Vai finché ce la fai.`, 'high');
   } else {
     const hard = w >= (S.profile.ftp || 150) * 0.9;
     say(hard ? `${w} watt. ${RAMP_CHEERS[(loc.i - 2) % RAMP_CHEERS.length]}` : `${w} watt.`, 'high');
