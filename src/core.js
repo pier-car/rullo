@@ -203,8 +203,16 @@ const Core = (() => {
 
   const num = v => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : null; };
 
+  // nei file .zwo i caratteri speciali del nome sono codificati (&amp; → &)
+  const unxml = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+    e = e.toLowerCase();
+    if (e[0] !== '#') return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[e];
+    const c = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return c >= 32 && c <= 0x10FFFF ? String.fromCodePoint(c) : '';
+  });
+
   function parseZwo(text) {
-    const name = (text.match(/<name>([\s\S]*?)<\/name>/i) || [])[1];
+    const name = unxml((text.match(/<name>([\s\S]*?)<\/name>/i) || [])[1]);
     const body = (text.match(/<workout>([\s\S]*?)<\/workout>/i) || [, text])[1];
     const re = /<(Warmup|Cooldown|SteadyState|SolidState|Ramp|IntervalsT|FreeRide|Freeride|MaxEffort)\b([^>]*?)\/?>/gi;
     const blocks = [];
@@ -217,7 +225,9 @@ const Core = (() => {
       const cl = num(at.cadencelow), ch = num(at.cadencehigh);
       const cad = num(at.cadence) || (cl && ch ? Math.round((cl + ch) / 2) : cl || ch) || null;
       if (tag === 'warmup' || tag === 'cooldown' || tag === 'ramp') {
-        blocks.push({ t: 'ramp', d, p0: num(at.powerlow) ?? 0.5, p1: num(at.powerhigh) ?? 0.5, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
+        let p0 = num(at.powerlow) ?? 0.5, p1 = num(at.powerhigh) ?? 0.5;
+        if (tag === 'cooldown' && p1 > p0) [p0, p1] = [p1, p0];     // alcuni programmi scrivono i due valori invertiti: un defaticamento scende sempre
+        blocks.push({ t: 'ramp', d, p0, p1, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
       } else if (tag === 'steadystate' || tag === 'solidstate') {
         blocks.push({ t: 'steady', d, p: num(at.power) ?? num(at.powerlow) ?? 0.6, cad });
       } else if (tag === 'intervalst') {
@@ -266,13 +276,95 @@ const Core = (() => {
     const t = text.trim();
     let w;
     if (f.endsWith('.json') || t.startsWith('{')) {
-      const o = JSON.parse(t);
-      if (!Array.isArray(o.blocks)) throw new Error('JSON senza "blocks".');
+      let o; try { o = JSON.parse(t); } catch (e) { throw new Error('il file è rovinato o non è un allenamento.'); }
+      if (!o || !Array.isArray(o.blocks)) throw new Error('JSON senza "blocks".');
       w = { name: o.name || '', blocks: o.blocks };
     } else if (f.endsWith('.zwo') || /<workout_file|<workout>/i.test(t)) w = parseZwo(t);
     else w = parseErgMrc(t);
     w.name = w.name || nameFromFile(filename) || 'Allenamento del coach';
-    return w;
+    return cleanWorkout(w);
+  }
+
+  /* ---------- Controllo dei dati che arrivano da fuori (file del coach, backup) ----------
+     Si tengono solo i campi previsti, del tipo previsto e con valori possibili. */
+  const inRange = (v, a, b) => typeof v === 'number' && isFinite(v) && v >= a && v <= b;
+  const text = (v, n) => typeof v === 'string' || typeof v === 'number' ? String(v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').slice(0, n) : '';
+  const okId = v => typeof v === 'string' && /^[\w-]{1,60}$/.test(v);
+  const MAX_HOURS = 12;
+
+  function cleanWorkout(w) {
+    if (!w || !Array.isArray(w.blocks) || !w.blocks.length) throw new Error('nel file non ci sono blocchi.');
+    if (w.blocks.length > 1000) throw new Error('il file ha troppi blocchi.');
+    const abs = w.blocks.some(b => b && (b.abs || ['p', 'p0', 'p1', 'p2'].some(k => num(b[k]) > 4)));
+    let total = 0;
+    const blocks = w.blocks.map((b, i) => {
+      if (!b || !['steady', 'ramp', 'int', 'free'].includes(b.t)) throw new Error(`il blocco ${i + 1} non è valido.`);
+      const bad = () => { throw new Error(`il blocco ${i + 1} ha valori impossibili.`); };
+      const n = (k, lo, hi) => { const v = num(b[k]); return inRange(v, lo, hi) ? v : bad(); };
+      const pw = k => n(k, 0, abs ? 3000 : 4), cad = k => { const v = num(b[k]); return inRange(v, 20, 220) ? Math.round(v) : null; };
+      const o = { t: b.t };
+      if (b.t === 'int') {
+        Object.assign(o, { n: Math.round(n('n', 1, 200)), d1: n('d1', 1, 43200), p1: pw('p1'), d2: b.d2 == null ? 0 : n('d2', 0, 43200), p2: b.p2 == null ? (abs ? 0 : 0.5) : pw('p2'), cad1: cad('cad1'), cad2: cad('cad2') });
+        total += o.n * (o.d1 + o.d2);
+      } else {
+        o.d = n('d', 0, 43200); total += o.d;
+        if (b.t === 'ramp') Object.assign(o, { p0: pw('p0'), p1: pw('p1') }); else if (b.t === 'steady') o.p = pw('p');
+        if (b.t !== 'free') o.cad = cad('cad');
+      }
+      if (abs && b.t !== 'free') o.abs = true;
+      const l = text(b.label, 80).trim(); if (l) o.label = l;
+      return o;
+    }).filter(b => b.t === 'int' || b.d > 0);
+    if (!blocks.length) throw new Error('nel file non ci sono blocchi con una durata.');
+    if (total > MAX_HOURS * 3600) throw new Error(`durerebbe più di ${MAX_HOURS} ore: il file non sembra giusto.`);
+    return { ...(okId(w.id) ? { id: w.id } : {}), name: text(w.name, 120).trim() || 'Allenamento', ...(w.desc ? { desc: text(w.desc, 500) } : {}), blocks, ...(w.source === 'coach' ? { source: 'coach' } : {}) };
+  }
+
+  const PROFILE_RANGE = { ftp: [40, 600], weight: [30, 150], hrMax: [120, 230], voiceRate: [0.7, 1.3], cadRing: [20, 60], cadK: [1.2, 6] };
+  function cleanProfile(p, def) {
+    const out = Object.assign({}, def);
+    if (!p || typeof p !== 'object') return out;
+    for (const k of Object.keys(def)) {
+      if (!Object.prototype.hasOwnProperty.call(p, k)) continue;
+      const v = p[k], r = PROFILE_RANGE[k];
+      if (r) { if (inRange(v, r[0], r[1])) out[k] = v; else if (v === null && def[k] === null) out[k] = null; }
+      else if (typeof def[k] === 'boolean') { if (typeof v === 'boolean') out[k] = v; }
+      else if (typeof v === 'string') out[k] = text(v, 500);
+    }
+    return out;
+  }
+
+  // null se la sessione non è utilizzabile
+  function cleanSession(s) {
+    if (!s || !okId(s.id) || !inRange(s.start, 1, 1e14) || !s.data || !Array.isArray(s.data.t) || !Array.isArray(s.data.p)) return null;
+    const n = Math.min(s.data.t.length, s.data.p.length);
+    if (!n || n > 200000) return null;
+    const col = (k, lo, hi) => { const a = Array.isArray(s.data[k]) ? s.data[k] : []; return Array.from({ length: n }, (_, i) => inRange(a[i], lo, hi) ? a[i] : null); };
+    const t = []; for (let i = 0; i < n; i++) { const v = s.data.t[i], prev = i ? t[i - 1] : -1; t.push(inRange(v, prev + 1, 1e7) ? v : prev + 1); }
+    const zero = a => a.map(v => v == null ? 0 : v);
+    const out = {
+      id: s.id, start: s.start, name: text(s.name, 200) || 'Allenamento', ftp: inRange(s.ftp, 20, 1000) ? s.ftp : null,
+      steps: Array.isArray(s.steps) && s.steps.length <= 5000 ? s.steps.map(x => ({ label: text(x && x.label, 80), d: inRange(x && x.d, 0, 1e6) ? x.d : 0, a: inRange(x && x.a, 0, 5000) ? x.a : null, b: inRange(x && x.b, 0, 5000) ? x.b : null, abs: !!(x && x.abs), free: !!(x && x.free) })) : null,
+      data: { t, p: zero(col('p', 0, 5000)), c: col('c', 0, 300), h: col('h', 0, 300), v: zero(col('v', 0, 200)), d: zero(col('d', 0, 1e8)), g: col('g', 0, 5000), st: col('st', -1, 5000) }
+    };
+    // i programmi vecchi non avevano i watt: in quel caso i campi a e b non ci devono essere
+    if (out.steps) out.steps.forEach(x => { if (x.a == null || x.b == null) { delete x.a; delete x.b; } });
+    if (Array.isArray(s.events)) out.events = s.events.slice(0, 2000).filter(e => e && typeof e.k === 'string' && inRange(e.at, 0, 1e7)).map(e => {
+      const o = { at: e.at, k: text(e.k, 20) };
+      if (typeof e.v === 'number' && isFinite(e.v)) o.v = e.v; else if (e.v === 'erg' || e.v === 'sim') o.v = e.v;
+      ['dur', 'step'].forEach(k => { if (inRange(e[k], 0, 1e7)) o[k] = e[k]; });
+      if (e.label != null) o.label = text(e.label, 80);
+      if (typeof e.on === 'boolean') o.on = e.on;
+      return o;
+    });
+    if (inRange(s.rampFtp, 1, 1000)) out.rampFtp = s.rampFtp;
+    if (inRange(s.rpe, 1, 10)) out.rpe = Math.round(s.rpe);
+    if (s.note) out.note = text(s.note, 600);
+    if (inRange(s.bday, 1, 31)) out.bday = s.bday;
+    if (s.cadEst) out.cadEst = true;
+    if (s.demo) out.demo = true;
+    if (s.coachSent && typeof s.coachSent === 'object' && inRange(s.coachSent.at, 1, 1e14)) out.coachSent = { via: text(s.coachSent.via, 20), at: s.coachSent.at };
+    return out;
   }
 
   /* ---------- Statistiche ---------- */
@@ -544,6 +636,15 @@ const Core = (() => {
     const m = Math.floor(s / 60), r = s % 60;
     return (m === 1 ? '1 minuto' : m + ' minuti') + (r ? ' e ' + r : '');
   }
+  // Le etichette scritte non sempre si leggono bene: «Ripetuta 1/4» → «Ripetuta 1 di 4», «3×10′» → «3 per 10 minuti».
+  function sayText(s) {
+    return String(s || '')
+      .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => `${a} ${+a <= +b ? 'di' : 'e'} ${b}`).replace(/(\d)\s*[x×]\s*(?=\d)/gi, '$1 per ')
+      .replace(/(\d)\s*[′']/g, '$1 minuti').replace(/(\d)\s*[″"]/g, '$1 secondi')
+      .replace(/(\d)\s*W\b/g, '$1 watt').replace(/(\d)\s*rpm\b/gi, '$1 pedalate al minuto')
+      .replace(/\bZ(\d)\b/g, 'zona $1').replace(/VO2\s*max/gi, 'VO2 max')
+      .replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/_+/g, ' ').replace(/ {2,}/g, ' ').trim();
+  }
   const CHEERS = ['Ottimo ritmo.', 'Stai andando bene, continua così.', 'Pedalata fluida: respira e rilassa le spalle.', 'Sei in controllo.', 'Bel lavoro, mantieni questo ritmo.', 'Molto bene, la costanza paga.'];
   const CHEERS_END = ['Ci siamo quasi, tieni duro.', 'Ultimi secondi, dai tutto.', 'Ancora poco, forza.', 'Resisti, è quasi finita.'];
   // Voce italiana migliore tra quelle del telefono: se l'utente ne ha scelta una, quella; altrimenti la più naturale (premium/enhanced/neural, poi locale).
@@ -567,7 +668,7 @@ const Core = (() => {
   const roundW5 = n => Math.max(5, Math.round(Math.abs(n) / 5) * 5);
   const cheer = (end, n) => { const a = end ? CHEERS_END : CHEERS; return a[Math.abs(n) % a.length]; };
 
-  return { UUID, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
+  return { UUID, cleanWorkout, cleanProfile, cleanSession, sayText, powerStatus, sayDur, cheer, pickVoice, voiceScore, roundW5, parseIndoorBikeData, parseHeartRate, makeCpsParser, makeCscParser, cadFactor, cadFromSpeed, COG_TEETH, nameFromFile, parseFeatures, parsePowerRange, cmd,
     ZONES, zoneIndex, hrZoneIndex, expand, stepTarget, totalDur, locate, estimate, analyze, describeEvents, workLines, fmtT, durLabel,
     parseZwo, parseErgMrc, parseWorkoutFile, normPower, bestAvg, summarize, buildFit, mean };
 })();

@@ -87,7 +87,7 @@ function createWindow() {
   const later = () => { clearTimeout(t); t = setTimeout(() => saveWindowState(win), 400); };
   win.on('resize', later); win.on('move', later);
   win.on('close', () => saveWindowState(win));
-  win.on('closed', () => { mainWin = null; releaseAwake(); });
+  win.on('closed', () => { mainWin = null; miniPrev = null; releaseAwake(); });
 
   const wc = win.webContents;
   wc.setVisualZoomLevelLimits(1, 1).catch(() => { });

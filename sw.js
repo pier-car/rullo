@@ -1,9 +1,9 @@
 /* Service worker: l'app si apre anche senza rete e si aggiorna da sola quando la rete c'è. */
-const CACHE = 'rullo-v2.16';
+const CACHE = 'rullo-v2.17';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -21,7 +21,10 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(put)));
     return;
   }
-  e.respondWith(                      // app: prima la rete (versione più recente), poi la copia locale
-    fetch(req).then(put).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || caches.match('index.html')))
-  );
+  // app: prima la rete (versione più recente), poi la copia locale. Con una rete che non risponde si aspettano al massimo 4 secondi.
+  // Gli indirizzi con parametri (il ritorno da Strava) non si conservano.
+  const net = fetch(req).then(res => url.search ? res : put(res));
+  const local = () => caches.match(req, { ignoreSearch: true }).then(hit => hit || (req.mode === 'navigate' ? caches.match('index.html') : undefined));
+  const late = new Promise(r => setTimeout(r, 4000)).then(local).then(hit => hit || net);
+  e.respondWith(Promise.race([net, late]).catch(() => local().then(hit => hit || Response.error())));
 });

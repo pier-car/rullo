@@ -32,6 +32,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html sw.js manifest.webmanifest icon-*.png _site/
+          python3 src/build.py --csp _site/index.html
           grep -o "APP_VERSION = '[^']*'" _site/index.html
           ls -la _site
 

@@ -66,7 +66,7 @@ async def main():
 
         # cadenza che cala: invito a girare le gambe
         await pg.evaluate("""S.trainer.tick = function(){ this.cb.data({ power: 270, cadence: 72, speed: 30, hr: 168 }); }; window.__said=[];""")
-        await pg.evaluate("R.sec=860; R.ms=860500"); await pg.wait_for_timeout(2500)
+        await pg.evaluate("busyUntil=0; R.sec=860; R.ms=860500"); await pg.wait_for_timeout(2500)   # busyUntil=0: la frase di prima è finita
         ok('cadenza sotto 80: «Gira le gambe»', any('Gira le gambe' in t for t in await pg.evaluate("window.__said")), await pg.evaluate("window.__said"))
 
         # dati realistici fino a 30" nel gradino da 300 W, poi la pedalata crolla → fine automatica

@@ -20,7 +20,7 @@ export default {
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin'
     };
-    const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!allowed.includes(origin)) return json({ error: 'origine non consentita' }, 403);
