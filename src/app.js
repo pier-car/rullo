@@ -789,12 +789,25 @@ function livePower() {
   const now = performance.now(), L = S.live;
   L.buf = L.buf.filter(x => now - x[0] < 3000);
   if (!fresh() || !L.buf.length) return null;
-  return L.buf.reduce((a, x) => a + x[1], 0) / L.buf.length;
+  // di solito la media di 3 secondi; negli sforzi brevi e appena cambia il blocco 1 secondo, se no il numero arriva tardi
+  const l = R.state === 'running' ? curLoc() : null, quick = l && (l.tIn < 4 || R.wk.steps[l.i].d <= 30);
+  const b = quick ? L.buf.filter(x => now - x[0] < 1000) : L.buf, use = b.length ? b : L.buf.slice(-1);
+  return use.reduce((a, x) => a + x[1], 0) / use.length;
 }
 function liveHr() {
   if (S.live.hr && performance.now() - S.live.lastHr < 5000) return S.live.hr;
   if (S.live.trainerHr && fresh() && performance.now() - S.live.lastTHr < 5000) return S.live.trainerHr;
   return null;
+}
+// quanto ci mette il rullo nei salti grandi: va nel registro, per regolare l'anticipo sui dati veri
+function watchResponse(end) {
+  const q = R.resp; if (!q) return;
+  if (!fresh() || R.state !== 'running') { R.resp = null; return; }
+  const ms = performance.now() - q.t, k = (S.live.power - q.a) / (q.b - q.a);
+  if (q.half == null && k >= 0.5) q.half = ms;
+  if (!end && k < 0.9 && ms < 12000) return;
+  R.resp = null;
+  if ((R.respN = (R.respN || 0) + 1) <= 40) logEvent('rullo', `risposta ${q.a}→${q.b} W: ${q.half == null ? 'metà mai raggiunta' : 'metà in ' + fmt(q.half / 1000, 1) + ' s'}, ${k >= 0.9 ? '90% in ' + fmt(ms / 1000, 1) + ' s' : 'dopo ' + fmt(ms / 1000, 1) + ' s a ' + Math.round(S.live.power) + ' W'}`);
 }
 const maxW = () => (S.trainer && S.trainer.range && S.trainer.range.max > 0) ? S.trainer.range.max : 2000;
 function curLoc() { return R.wk && R.rampFtp == null ? Core.locate(R.wk.steps, R.sec) : null; }
@@ -821,8 +834,19 @@ const rampLive = () => !!(R.wk && R.wk.rampTest && R.state !== 'idle' && R.rampF
 // con l'obiettivo pieno, alla ripartenza dà un colpo (nel test del 21/12: 287 W con obiettivo 200).
 // Quindi: in pausa e con la protezione attiva i watt scendono, poi risalgono in RESUME_S secondi.
 const RESUME_S = 8, PAUSE_W = 50;
-function ergCmd() {
-  const tw = targetW();
+// Il D100 impiega 1-2 secondi a cambiare resistenza (misurato sui dati veri): il comando del blocco nuovo parte un attimo
+// prima, così la resistenza si sente insieme al bip e uno sprint da 10 secondi dura 10 secondi.
+const ERG_LEAD = 1;
+function leadW() {
+  const now = targetW();
+  if (!R.wk || R.state !== 'running' || R.rampFtp != null || now == null) return now;
+  const a = Core.locate(R.wk.steps, R.sec), b = Core.locate(R.wk.steps, R.ms / 1000 + ERG_LEAD);
+  if (!a || !b || R.wk.steps[b.i].free) return now;
+  const same = b.i === a.i, s = R.wk.steps[b.i];   // nelle rampe si anticipa allo stesso modo
+  return clamp(Core.stepTarget(s, same ? b.tIn : 0, S.profile.ftp) * R.intensity / 100 + (same ? R.offset : 0), 0, maxW());
+}
+function ergCmd(lead) {
+  const tw = lead ? leadW() : targetW();
   if (tw == null) return null;
   if (R.state === 'paused') return Math.min(tw, PAUSE_W);
   if (R.rescue) return Math.max(50, tw * 0.5);
@@ -837,11 +861,12 @@ function applyControl() {
   const t = S.trainer;
   if (!t || !t.canControl || S.trainerState !== 'on' || performance.now() < R.retryAt) return;
   let want;
-  if (ergActive()) want = { k: 'p', v: Math.round(ergCmd() || 0) };
+  if (ergActive()) want = { k: 'p', v: Math.round(ergCmd(true) || 0) };
   else want = { k: 's', v: simGrade() };
   const s = R.sent;
   if (s && s.k === want.k && Math.abs(s.v - want.v) < (want.k === 'p' ? 1 : 0.05)) return;
   R.sent = want;
+  if (want.k === 'p' && s && s.k === 'p' && Math.abs(want.v - s.v) >= 40 && R.state === 'running') { watchResponse(true); R.resp = { t: performance.now(), a: s.v, b: want.v, half: null }; }
   want.k === 'p' ? t.setPower(want.v) : t.setSim(want.v);
 }
 
@@ -912,7 +937,7 @@ function startRide() {
     return;
   }
   rescueDraft();
-  Object.assign(R, { state: 'running', trace: [], demo: false, ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: newCue(), track: null,
+  Object.assign(R, { state: 'running', resp: null, respN: 0, trace: [], demo: false, ms: 0, sec: 0, start: Date.now(), dist: 0, stepIdx: -1, offset: 0, rescue: false, rescueWhy: null, resume: null, lowCad: 0, highCad: 0, wkDone: false, rampFtp: null, rampLow: 0, banner: null, sent: null, cadSrc: {}, events: [], pauseT: 0, cue: newCue(), track: null,
     data: { t: [], p: [], c: [], h: [], v: [], d: [], g: [], st: [] } });
   R.lastTick = performance.now();
   R.gapWarned = false;
@@ -1383,7 +1408,7 @@ function tick() {
       if (R.banner && R.banner.gap) R.banner = null;
     }
   }
-  applyControl();
+  applyControl(); watchResponse();
   const full = R.sec !== R._fullSec;
   R._fullSec = R.sec;
   try { renderRide(full); Mini.update(); } catch (e) { cueError(e); }

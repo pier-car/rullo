@@ -11,7 +11,7 @@ trap 'kill $SRV 2>/dev/null; rm -f "$ROOT/index_t.html"' EXIT
 sleep 1
 cd "$ROOT/src/test"
 TESTS=("$@")
-[ ${#TESTS[@]} -eq 0 ] && TESTS=(test_core.js test_report.js bletest.py guidetest.py hrtest.py nocad.py v2test.py fulltest.py v23test.py v24test.py v24ios.py v26report.py v27coach.py v28voce.py v211mini.py v212strava.py v213bday.py v214ftp.py v215ramp.py v216erg.py v217stab.py v219voce.py)
+[ ${#TESTS[@]} -eq 0 ] && TESTS=(test_core.js test_report.js bletest.py guidetest.py hrtest.py nocad.py v2test.py fulltest.py v23test.py v24test.py v24ios.py v26report.py v27coach.py v28voce.py v211mini.py v212strava.py v213bday.py v214ftp.py v215ramp.py v216erg.py v217stab.py v219voce.py v219vari.py)
 # JOBS=3 bash src/test/run.sh   → tre prove alla volta (più veloce; i risultati escono comunque in ordine)
 one() { echo "== $1"; if [[ $1 == *.js ]]; then node "$1" 2>&1 | tail -30; else timeout 240 python3 "$1" 2>&1 | tail -90; fi; }
 export -f one

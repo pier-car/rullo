@@ -145,7 +145,7 @@ const Core = (() => {
       } else if (b.t === 'free') {
         steps.push({ d, a: 0, b: 0, abs, free: true, label: b.label || 'Libero' });
       } else if (b.t === 'ramp') {
-        steps.push({ d, a: b.p0, b: b.p1, abs, cad: b.cad || null, label: b.label || (b.p1 >= b.p0 ? 'Rampa' : 'Defaticamento') });
+        steps.push({ d, a: b.p0, b: b.p1, abs, cad: b.cad || null, label: b.label || 'Rampa', auto: !b.label });
       } else {
         steps.push({ d, a: b.p, b: b.p, abs, cad: b.cad || null, label: b.label || (abs ? 'Costante' : ZONES[zoneIndex(b.p)].name), auto: !b.label });
       }
@@ -159,6 +159,7 @@ const Core = (() => {
   // I blocchi facili all'inizio diventano "Riscaldamento", quelli alla fine "Defaticamento", quelli facili accanto
   // a un blocco di lavoro "Recupero". Dal 65% in su un blocco tiene il nome della sua zona ("Fondo"): non è più riposo.
   function autoLabels(steps) {
+    // una rampa facile vale come riscaldamento solo se sale, e come defaticamento solo se scende
     const easy = s => s.auto && !s.abs && !s.free && Math.max(s.a, s.b) < 0.76;
     const hard = s => s && !s.free && !s.abs && Math.max(s.a, s.b) >= 0.85;
     const n = steps.length;
@@ -167,9 +168,9 @@ const Core = (() => {
     // un blocco facile lungo (oltre 20 minuti, per esempio 50' in Z2) è lavoro di fondo, non riscaldamento
     const light = s => Math.max(s.a, s.b) < 0.65;
     const warm = (s, edge) => easy(s) && s.d <= 1200 && (edge || light(s));
-    while (i < n - 1 && warm(steps[i], i === 0)) { steps[i].label = 'Riscaldamento'; i++; }
+    while (i < n - 1 && warm(steps[i], i === 0 || steps[i].b > steps[i].a) && steps[i].b >= steps[i].a) { steps[i].label = 'Riscaldamento'; i++; }
     let j = n - 1;
-    while (j > i && warm(steps[j], j === n - 1)) { steps[j].label = 'Defaticamento'; j--; }
+    while (j > i && warm(steps[j], j === n - 1 || steps[j].b < steps[j].a) && steps[j].b <= steps[j].a) { steps[j].label = 'Defaticamento'; j--; }
     for (let k = i; k <= j; k++) {
       const s = steps[k], h0 = hard(steps[k - 1]), h1 = hard(steps[k + 1]);
       if (easy(s) && s.d <= 600 && (light(s) ? h0 || h1 : h0 && h1 && s.d <= 300)) s.label = 'Recupero';
@@ -214,8 +215,15 @@ const Core = (() => {
     return c >= 32 && c <= 0x10FFFF ? String.fromCodePoint(c) : '';
   });
 
+  // Watt veri o frazioni della FTP? Decide la maggior parte dei blocchi: un solo sprint al 450% non deve trasformare tutto in watt.
+  function inWatts(blocks) {
+    const v = blocks.flatMap(b => b ? [b.p, b.p0, b.p1, b.p2].map(num).filter(x => x > 0) : []).sort((a, b) => a - b);
+    return v.length > 0 && v[v.length >> 1] > 4;
+  }
+
   function parseZwo(text) {
     const name = unxml((text.match(/<name>([\s\S]*?)<\/name>/i) || [])[1]);
+    text = text.replace(/<!--[\s\S]*?-->/g, '');      // le righe commentate non fanno parte dell'allenamento
     const body = (text.match(/<workout>([\s\S]*?)<\/workout>/i) || [, text])[1];
     const re = /<(Warmup|Cooldown|SteadyState|SolidState|Ramp|IntervalsT|FreeRide|Freeride|MaxEffort)\b([^>]*?)\/?>/gi;
     const blocks = [];
@@ -224,24 +232,28 @@ const Core = (() => {
       const tag = m[1].toLowerCase(), at = {};
       m[2].replace(/(\w+)\s*=\s*["']([^"']*)["']/g, (_, k, v) => { at[k.toLowerCase()] = v; });
       const d = num(at.duration) || 0;
+      // watt scritti in modi diversi a seconda del programma: valore unico, oppure minimo e massimo (si tiene la metà)
+      const pick = (...ks) => { for (const k of ks) { const v = num(at[k]); if (v != null) return v; } return null; };
+      const mid = (lo, hi) => { const a = num(at[lo]), b = num(at[hi]); return a != null && b != null ? Math.round((a + b) * 5000) / 10000 : a ?? b; };
+      const need = v => { if (v == null) throw new Error(`il blocco ${blocks.length + 1} non dice quanti watt fare.`); return v; };
       // cadenza singola (Cadence) o intervallo (CadenceLow/CadenceHigh, es. 80-90 rpm → 85)
       const cl = num(at.cadencelow), ch = num(at.cadencehigh);
       const cad = num(at.cadence) || (cl && ch ? Math.round((cl + ch) / 2) : cl || ch) || null;
       if (tag === 'warmup' || tag === 'cooldown' || tag === 'ramp') {
-        let p0 = num(at.powerlow) ?? 0.5, p1 = num(at.powerhigh) ?? 0.5;
+        let p0 = need(pick('powerlow', 'power', 'powerhigh')), p1 = need(pick('powerhigh', 'power', 'powerlow'));
         if (tag === 'cooldown' && p1 > p0) [p0, p1] = [p1, p0];     // alcuni programmi scrivono i due valori invertiti: un defaticamento scende sempre
         blocks.push({ t: 'ramp', d, p0, p1, cad, label: tag === 'warmup' ? 'Riscaldamento' : tag === 'cooldown' ? 'Defaticamento' : undefined });
       } else if (tag === 'steadystate' || tag === 'solidstate') {
-        blocks.push({ t: 'steady', d, p: num(at.power) ?? num(at.powerlow) ?? 0.6, cad });
+        const p = num(at.power) ?? mid('powerlow', 'powerhigh');
+        blocks.push(p == null ? { t: 'free', d, label: 'Libero' } : { t: 'steady', d, p, cad });     // senza watt (per esempio a sensazione) si pedala libero
       } else if (tag === 'intervalst') {
-        blocks.push({ t: 'int', n: num(at.repeat) || 1, d1: num(at.onduration) || 60, p1: num(at.onpower) ?? 1, d2: num(at.offduration) || 0, p2: num(at.offpower) ?? 0.5, cad1: cad, cad2: num(at.cadenceresting) || null });
+        blocks.push({ t: 'int', n: num(at.repeat) || 1, d1: num(at.onduration) || 60, p1: need(pick('onpower', 'poweron') ?? mid('poweronlow', 'poweronhigh')), d2: num(at.offduration) || 0, p2: num(at.offduration) > 0 ? need(pick('offpower', 'poweroff') ?? mid('powerofflow', 'poweroffhigh')) : 0.5, cad1: cad, cad2: num(at.cadenceresting) || null });
       } else {
         blocks.push({ t: 'free', d, label: tag === 'maxeffort' ? 'Massimo sforzo' : 'Libero' });
       }
     }
     if (!blocks.length) throw new Error('Nel file non ho trovato blocchi di allenamento (.zwo).');
-    const pw = blocks.flatMap(b => [b.p, b.p0, b.p1, b.p2].filter(v => v != null));
-    if (pw.some(v => v > 4)) blocks.forEach(b => { b.abs = true; });
+    if (inWatts(blocks)) blocks.forEach(b => { b.abs = true; });
     return { name: (name || '').trim(), blocks };
   }
 
@@ -298,13 +310,13 @@ const Core = (() => {
   function cleanWorkout(w) {
     if (!w || !Array.isArray(w.blocks) || !w.blocks.length) throw new Error('nel file non ci sono blocchi.');
     if (w.blocks.length > 1000) throw new Error('il file ha troppi blocchi.');
-    const abs = w.blocks.some(b => b && (b.abs || ['p', 'p0', 'p1', 'p2'].some(k => num(b[k]) > 4)));
+    const abs = w.blocks.some(b => b && b.abs) || inWatts(w.blocks);
     let total = 0;
     const blocks = w.blocks.map((b, i) => {
       if (!b || !['steady', 'ramp', 'int', 'free'].includes(b.t)) throw new Error(`il blocco ${i + 1} non è valido.`);
       const bad = () => { throw new Error(`il blocco ${i + 1} ha valori impossibili.`); };
       const n = (k, lo, hi) => { const v = num(b[k]); return inRange(v, lo, hi) ? v : bad(); };
-      const pw = k => n(k, 0, abs ? 3000 : 4), cad = k => { const v = num(b[k]); return inRange(v, 20, 220) ? Math.round(v) : null; };
+      const pw = k => n(k, 0, abs ? 3000 : 10), cad = k => { const v = num(b[k]); return inRange(v, 20, 220) ? Math.round(v) : null; };
       const o = { t: b.t };
       if (b.t === 'int') {
         Object.assign(o, { n: Math.round(n('n', 1, 200)), d1: n('d1', 1, 43200), p1: pw('p1'), d2: b.d2 == null ? 0 : n('d2', 0, 43200), p2: b.p2 == null ? (abs ? 0 : 0.5) : pw('p2'), cad1: cad('cad1'), cad2: cad('cad2') });
