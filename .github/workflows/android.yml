@@ -69,5 +69,5 @@ jobs:
           V: ${{ needs.apk.outputs.versione }}
         run: |
           gh release create "android-$V" "Rullo-$V-android.apk" \
-            --repo "$GITHUB_REPOSITORY" --title "Rullo $V per Android" \
+            --repo "$GITHUB_REPOSITORY" --latest=false --title "Rullo $V per Android" \
             --notes "APK per Android. Installazione: vedi mobile/ISTRUZIONI.md"

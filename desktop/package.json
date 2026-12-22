@@ -16,9 +16,9 @@
     "prepare-app": "node scripts/prepare.js",
     "start": "node scripts/prepare.js && electron .",
     "test": "node test/paths.test.js && node test/desktop.test.js",
-    "dist": "node scripts/prepare.js && electron-builder --publish never",
-    "dist:win": "node scripts/prepare.js && electron-builder --win --x64 --publish never",
-    "dist:mac": "node scripts/prepare.js && electron-builder --mac --publish never"
+    "dist": "node scripts/prepare.js && electron-builder --config builder.config.js --publish never",
+    "dist:win": "node scripts/prepare.js && electron-builder --config builder.config.js --win --x64 --publish never",
+    "dist:mac": "node scripts/prepare.js && electron-builder --config builder.config.js --mac --publish never"
   },
   "dependencies": {
     "electron-updater": "6.8.11"
