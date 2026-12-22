@@ -136,10 +136,10 @@ const mainPage = async app => {
   // 5. Salvataggio file: finestra "Salva con nome" + "Mostra nella cartella"
   await first.evaluate(({ dialog, shell }, dir) => {
     global.__save = { opts: [], shown: [], msgs: [] };
-    dialog.showSaveDialogSync = (_w, o) => { global.__save.opts.push(o); return dir + '/' + o.defaultPath.split(/[\\/]/).pop(); };
+    dialog.showSaveDialogSync = (_w, o) => { global.__save.opts.push(o); return dir + o.defaultPath.split(/[\\/]/).pop(); };
     dialog.showMessageBox = async (_w, o) => { global.__save.msgs.push(o); return { response: 0 }; };
     shell.showItemInFolder = p => global.__save.shown.push(p);
-  }, tmp);
+  }, tmp + path.sep);
   await page.evaluate(() => { shareFile(new Blob([new Uint8Array([14, 16, 0, 0, 1, 2, 3, 4])], { type: 'application/octet-stream' }), '2026-11-30_Prova.fit'); });
   await sleep(1500);
   let sv = await first.evaluate(() => global.__save);

@@ -15,7 +15,7 @@ Per chi la usa, senza termini tecnici: [ISTRUZIONI.md](ISTRUZIONI.md).
 | `appfiles.js` | risolve gli indirizzi `app://rullo/...` con protezione da path traversal |
 | `scripts/prepare.js` | copia `index.html`, manifest e icone in `app/` (non va modificata a mano e non è nel repository) |
 | `scripts/version.js` | ricava la versione da `APP_VERSION` in `src/app.js` e controlla che il tag coincida |
-| `electron-builder.js` | configurazione dei pacchetti |
+| `builder.config.js` | configurazione dei pacchetti (non chiamarlo `electron-builder.js`: Windows eseguirebbe quello al posto del programma) |
 | `build/` | icone (`icon.ico`, `icon.icns`, `icon.png`, ricavate da `icon-512.png`) |
 | `test/` | prove dell'involucro |
 
