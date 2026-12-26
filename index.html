@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-V8GqBRVix3QNUC7jFYTUvEHUCzc8hbZTNH+TIsy1GMY=' 'sha256-d+RRz+ygO3aByqo/Wk84TnZaiumjnR4uPRLPgeurAlw='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'sha256-V8GqBRVix3QNUC7jFYTUvEHUCzc8hbZTNH+TIsy1GMY=' 'sha256-oAatoAftaxTPfwtUZw8Zoup2SgB/BeMP1Rf/1rfcYSU='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,7 +20,7 @@
 :root{
   --bg:#EDF0F4;--surface:#FFFFFF;--surface2:#E2E7EE;--ink:#101B2D;--ink2:#56637A;--line:#D0D7E2;
   --primary:#2251E0;--primary-ink:#FFFFFF;--danger:#C9303A;--ok:#178A57;--warn:#B57600;--hr:#D9365B;--veil:rgba(237,240,244,.6);
-  --z4:#E9B32A;
+  --z4:#E9B32A;--shadow:0 1px 2px rgba(16,27,45,.05),0 6px 18px rgba(16,27,45,.05);
   --font:'Barlow',system-ui,-apple-system,'Segoe UI',sans-serif;
   --num:'Barlow Condensed','Arial Narrow','Roboto Condensed',system-ui,sans-serif;
   --tabh:60px;
@@ -192,6 +192,7 @@ body.riding .pick{display:none}
 .sheet .fld input,.sheet textarea{background:var(--bg)}
 .fld .hint{font-size:13px}
 .switch{display:flex;align-items:center;gap:10px;font-weight:500;grid-column:1/-1;padding:6px 0}
+.switch[hidden]{display:none}
 .switch input{width:22px;height:22px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .row .btn{flex:1 1 140px}
@@ -407,6 +408,36 @@ body.mini-doc{margin:0;overflow:hidden}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:2000;overflow:hidden}
 .confetti i{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:bdfall linear forwards}
 @keyframes bdfall{0%{transform:translateY(0) rotate(0)}100%{transform:translateY(105vh) rotate(720deg);opacity:.9}}
+/* ---------- Rifiniture ---------- */
+.step,.metrics,.prof,.card,.section{box-shadow:var(--shadow)}
+.step,.metrics,.card,.section,.prof{border-radius:16px}
+.metrics .m:first-child{border-radius:16px 0 0 0}
+.btn.primary{box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.btn,.dev,.seg button,.adj button,.adj2 button,.card{transition:background-color .15s,border-color .15s,box-shadow .15s}
+@media (hover:hover){.btn:not(.primary):not(.subtle):hover:enabled,.dev:hover,.adj button:hover,.adj2 button:hover,.card.wk:hover,.card.sess:hover{border-color:var(--ink2)}}
+.mini-btn{flex:none}
+input[type=checkbox]{accent-color:var(--primary)}.switch input{flex:none}
+.seg button[aria-pressed="true"]{box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 1px var(--line)}
+@media (max-width:430px){.ride-top{gap:6px}.dev{padding:7px 10px 7px 9px;font-size:13px;gap:6px}.voice-btn{padding:0}}
+
+/* ---------- Tema delle feste (8 dicembre - 6 gennaio): solo colori e due decorazioni, che spariscono mentre si pedala ---------- */
+:root[data-festa]{--bg:#F4F1EA;--surface2:#E9E4D9;--line:#DDD6C8;--ink:#14231C;--ink2:#5A6860;--primary:#17593F;--veil:rgba(244,241,234,.6);--luce:#C9962E}
+@media (prefers-color-scheme:dark){:root[data-festa]:not([data-theme="light"]){--bg:#0B1613;--surface:#13211C;--surface2:#1D2E27;--ink:#F1EFE6;--ink2:#97A79E;--line:#293C34;--primary:#E3BE6B;--primary-ink:#14231C;--veil:rgba(11,22,19,.6);--luce:#F0C86A;--neve:#56706A}}
+:root[data-festa][data-theme="dark"]{--bg:#0B1613;--surface:#13211C;--surface2:#1D2E27;--ink:#F1EFE6;--ink2:#97A79E;--line:#293C34;--primary:#E3BE6B;--primary-ink:#14231C;--veil:rgba(11,22,19,.6);--luce:#F0C86A;--neve:#56706A}
+:root[data-festa] body{background:none}
+:root[data-festa] body:not(.riding) .view{padding-top:30px}
+.festa{position:absolute;top:env(safe-area-inset-top,0px);left:0;right:0;height:26px;pointer-events:none;overflow:hidden}
+.festa svg{position:absolute;inset:0;width:100%;height:100%}
+.festa path{fill:none;stroke:var(--ink2);stroke-width:1;opacity:.45;vector-effect:non-scaling-stroke}
+.festa i{position:absolute;width:6px;height:8px;margin:0 0 0 -3px;border-radius:50% 50% 50% 50%/40% 40% 60% 60%;background:var(--luce);box-shadow:0 0 7px var(--luce);animation:luce 5s ease-in-out infinite}
+@keyframes luce{50%{opacity:.45}}
+.neve{display:none;position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.neve i{position:absolute;top:-10px;border-radius:50%;background:var(--neve);animation:neve linear infinite}
+@keyframes neve{to{transform:translate(36px,calc(100vh + 20px))}}
+body.riding .festa,body.mini-on .festa,body.printing-report .festa{display:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body:not(.riding) .neve{display:block}}
+:root[data-theme="dark"] body:not(.riding) .neve{display:block}
+@media (prefers-reduced-motion:reduce){:root body .neve{display:none!important}}
 </style>
 </head>
 <body>
@@ -494,6 +525,7 @@ body.mini-doc{margin:0;overflow:hidden}
       <label class="switch"><input id="pSound" type="checkbox"> Segnali acustici ai cambi di blocco</label>
       <label class="switch"><input id="pVoice" type="checkbox"> Voce che guida l’allenamento (cambi di blocco, «in zona», cadenza)</label>
       <label class="switch"><input id="pCheer" type="checkbox"> Frasi di incoraggiamento</label>
+      <label class="switch" id="pFestaRow"><input id="pFesta" type="checkbox"> Grafica delle feste (dall’8 dicembre al 6 gennaio)</label>
       <label class="fld"><span>Voce</span><select id="pVoiceSel"><option value="">Automatica</option></select></label>
       <label class="fld"><span>Velocità della voce</span><select id="pVoiceRate"><option value="0.9">Più lenta</option><option value="1">Normale</option><option value="1.12">Più veloce</option></select></label>
       <div class="fld wide"><button class="btn subtle" id="pVoiceTest" type="button">Prova la voce</button><small class="muted" id="pVoiceInfo"></small></div>
@@ -1288,7 +1320,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.19';
+const APP_VERSION = '2.20';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1403,7 +1435,7 @@ async function reconcileSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null, festa: true };
 const S = {
   profile: Core.cleanProfile(store.get('profile', {}), DEFAULT_PROFILE),
   custom: [].concat(store.get('workouts', [])).filter(w => w && w.id && Array.isArray(w.blocks)),
@@ -2838,7 +2870,10 @@ function drawWorkout(c, steps, ftp, opt = {}) {
     } else {
       const a = Core.stepTarget(s, 0, ftp), b = Core.stepTarget(s, s.d, ftp);
       ctx.fillStyle = zoneColor((a + b) / 2 / ftp);
-      ctx.beginPath(); ctx.moveTo(x0, h); ctx.lineTo(x0, Y(a)); ctx.lineTo(x1, Y(b)); ctx.lineTo(x1, h); ctx.closePath(); ctx.fill();
+      const r = Math.min(4, (x1 - x0) / 4, (h - Math.max(Y(a), Y(b))) / 2);      // angoli in alto appena smussati
+      ctx.beginPath(); ctx.moveTo(x0, h);
+      if (r > 0.5) { ctx.arcTo(x0, Y(a), x1, Y(b), r); ctx.arcTo(x1, Y(b), x1, h, r); } else { ctx.lineTo(x0, Y(a)); ctx.lineTo(x1, Y(b)); }
+      ctx.lineTo(x1, h); ctx.closePath(); ctx.fill();
     }
     if (x1 - x0 > 1.5) { ctx.fillStyle = css('--surface'); ctx.fillRect(x1 - 0.5, 0, 1, h); }
     acc += s.d;
@@ -2934,6 +2969,7 @@ function renderRide(full) {
   $('mCadBox').classList.toggle('key', erg && live);
   // nastro zone
   const top = 1.6;
+  $('marker').style.display = pw == null ? 'none' : '';
   $('marker').style.left = pw == null ? '-20px' : `calc(${clamp(pw / ftp / top, 0, 1) * 100}% - 1px)`;
   $('tmark').style.left = (erg || (R.wk && tg != null)) && tg != null ? `calc(${clamp(tg / ftp / top, 0, 1) * 100}% - 1px)` : '-20px';
   // step
@@ -3032,6 +3068,7 @@ const Mini = (() => {
       const d = pip.document;
       document.querySelectorAll('style, link[rel="stylesheet"]').forEach(x => d.head.append(x.cloneNode(true)));
       if (document.documentElement.dataset.theme) d.documentElement.dataset.theme = document.documentElement.dataset.theme;
+      if (document.documentElement.dataset.festa) d.documentElement.dataset.festa = '1';
       d.title = 'Rullo'; d.body.className = 'mini-doc';
       d.body.append(el); on = true; el.hidden = false;
       pip.addEventListener('pagehide', back, { once: true });
@@ -3893,11 +3930,33 @@ const Strava = (() => {
   return { enabled, ready, connect, handleRedirect, enqueue, sync, render, mountSession, acct, queue, setService, openGuide };
 })();
 
+/* ---------- Grafica delle feste ---------- */
+function isFesta(d = new Date()) { const m = d.getMonth(), g = d.getDate(); return (m === 11 && g >= 8) || (m === 0 && g <= 6); }
+function renderFesta() {
+  const on = isFesta() && S.profile.festa !== false, root = document.documentElement;
+  document.querySelectorAll('.festa,.neve').forEach(x => x.remove());
+  if (on) root.dataset.festa = '1'; else delete root.dataset.festa;
+  if (on) {
+    const N = 4, luci = document.createElement('div'), neve = document.createElement('div');      // N festoni con 5 luci l'uno
+    luci.className = 'festa'; neve.className = 'neve';
+    luci.setAttribute('aria-hidden', 'true'); neve.setAttribute('aria-hidden', 'true');
+    let path = 'M0 2', dots = '';
+    for (let k = 0; k < N; k++) {
+      path += ` Q${(k + 0.5) * 100 / N} 26 ${(k + 1) * 100 / N} 2`;
+      for (let j = 0; j < 5; j++) { const u = (j + 0.5) / 5; dots += `<i style="left:${(k + u) * 100 / N}%;top:${2 + 48 * u * (1 - u)}px;animation-delay:-${(k * 5 + j) * 1.7 % 5}s"></i>`; }
+    }
+    luci.innerHTML = `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><path d="${path}"/></svg>${dots}`;
+    neve.innerHTML = Array.from({ length: 14 }, (_, i) => { const z = 3 + i % 3 * 1.5, t = 22 + i * 5 % 17; return `<i style="left:${(i * 37 + 5) % 100}%;width:${z}px;height:${z}px;animation-duration:${t}s;animation-delay:-${i * 7 % t}s"></i>`; }).join('');
+    document.body.append(luci, neve);
+  }
+  if (R.wk || R.data) renderRide(true);
+}
+
 /* ---------- UI: Profilo ---------- */
 function renderProfile() {
   const P = S.profile;
   $('pName').value = P.name; $('pFtp').value = P.ftp; $('pW').value = P.weight; $('pHr').value = P.hrMax;
-  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pVoiceRate').value = String(P.voiceRate || 1); $('pCheer').checked = P.cheer !== false;
+  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pVoiceRate').value = String(P.voiceRate || 1); $('pCheer').checked = P.cheer !== false; $('pFesta').checked = P.festa !== false; $('pFestaRow').hidden = !isFesta();
   $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   const lo = [0, 0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
   $('pZones').innerHTML = Core.ZONES.map((z, i) => `<div class="pz"><i class="dot" style="background:${z.color}"></i><span>Z${i + 1} ${z.name}</span><em>${i === 6 ? `oltre ${Math.round(lo[i] * P.ftp)} W` : `${Math.round(lo[i] * P.ftp)}–${Math.round(z.max * P.ftp) - 1} W`}</em></div>`).join('');
@@ -3913,12 +3972,12 @@ function bindProfile() {
   const save = () => {
     const P = S.profile, n = (id, a, b, d) => { const v = parseFloat($(id).value); return isFinite(v) ? clamp(Math.round(v), a, b) : d; };
     P.name = $('pName').value.trim(); P.ftp = n('pFtp', 40, 600, P.ftp); P.weight = n('pW', 30, 150, P.weight); P.hrMax = n('pHr', 120, 230, P.hrMax);
-    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked;
+    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked; P.festa = $('pFesta').checked;
     store.set('profile', P);
     $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
-    if (!P.voice) hush(); renderVoiceBtn();
+    if (!P.voice) hush(); renderVoiceBtn(); renderFesta();
   };
-  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
+  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pFesta', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
   $('pRamp').onclick = () => { if (R.state !== 'idle') return toast('Termina prima l’allenamento in corso'); loadWorkout('p-ramp'); };
   $('pExport').onclick = async () => {
     const sessions = (await Promise.all(store.get('sessions', []).map(s => db.get('s.' + s.id)))).filter(Boolean);
@@ -4168,6 +4227,7 @@ function desktopModeHint() {
 /* ---------- Avvio ---------- */
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
+  renderFesta();
   registerSW(); bindKeys(); migrateSessions().then(reconcileSessions).catch(e => logEvent('archivio', e.message));
   desktopModeHint();
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); };

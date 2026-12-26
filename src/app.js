@@ -29,7 +29,7 @@ const STRAVA = { workerUrl: '', clientId: '' };
 const BDAY_MSG = 'Brava amore, che bell’allenamento! Tanti auguri ❤️';
 const COACH_LINKS = { corosHub: 'https://t.coros.com/', coachPeaking: 'https://www.coachpeaking.com/', stravaUpload: 'https://www.strava.com/upload/select' };
 /* ======================================================== */
-const APP_VERSION = '2.19';
+const APP_VERSION = '2.20';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -144,7 +144,7 @@ async function reconcileSessions() {
 
 /* ---------- Stato ---------- */
 // cadRing: denti della corona usata sul rullo; cadK: fattore tarato (rpm per km/h), null = calcolato dalla corona
-const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null };
+const DEFAULT_PROFILE = { name: '', ftp: 150, weight: 60, hrMax: 190, sound: true, voice: true, cheer: true, voiceName: '', voiceRate: 1, watchBridge: false, coachPhone: '', coachEmail: '', hrWarnOff: false, endMsg: '', cadEst: true, cadRing: 34, cadK: null, festa: true };
 const S = {
   profile: Core.cleanProfile(store.get('profile', {}), DEFAULT_PROFILE),
   custom: [].concat(store.get('workouts', [])).filter(w => w && w.id && Array.isArray(w.blocks)),
@@ -1579,7 +1579,10 @@ function drawWorkout(c, steps, ftp, opt = {}) {
     } else {
       const a = Core.stepTarget(s, 0, ftp), b = Core.stepTarget(s, s.d, ftp);
       ctx.fillStyle = zoneColor((a + b) / 2 / ftp);
-      ctx.beginPath(); ctx.moveTo(x0, h); ctx.lineTo(x0, Y(a)); ctx.lineTo(x1, Y(b)); ctx.lineTo(x1, h); ctx.closePath(); ctx.fill();
+      const r = Math.min(4, (x1 - x0) / 4, (h - Math.max(Y(a), Y(b))) / 2);      // angoli in alto appena smussati
+      ctx.beginPath(); ctx.moveTo(x0, h);
+      if (r > 0.5) { ctx.arcTo(x0, Y(a), x1, Y(b), r); ctx.arcTo(x1, Y(b), x1, h, r); } else { ctx.lineTo(x0, Y(a)); ctx.lineTo(x1, Y(b)); }
+      ctx.lineTo(x1, h); ctx.closePath(); ctx.fill();
     }
     if (x1 - x0 > 1.5) { ctx.fillStyle = css('--surface'); ctx.fillRect(x1 - 0.5, 0, 1, h); }
     acc += s.d;
@@ -1675,6 +1678,7 @@ function renderRide(full) {
   $('mCadBox').classList.toggle('key', erg && live);
   // nastro zone
   const top = 1.6;
+  $('marker').style.display = pw == null ? 'none' : '';
   $('marker').style.left = pw == null ? '-20px' : `calc(${clamp(pw / ftp / top, 0, 1) * 100}% - 1px)`;
   $('tmark').style.left = (erg || (R.wk && tg != null)) && tg != null ? `calc(${clamp(tg / ftp / top, 0, 1) * 100}% - 1px)` : '-20px';
   // step
@@ -1773,6 +1777,7 @@ const Mini = (() => {
       const d = pip.document;
       document.querySelectorAll('style, link[rel="stylesheet"]').forEach(x => d.head.append(x.cloneNode(true)));
       if (document.documentElement.dataset.theme) d.documentElement.dataset.theme = document.documentElement.dataset.theme;
+      if (document.documentElement.dataset.festa) d.documentElement.dataset.festa = '1';
       d.title = 'Rullo'; d.body.className = 'mini-doc';
       d.body.append(el); on = true; el.hidden = false;
       pip.addEventListener('pagehide', back, { once: true });
@@ -2634,11 +2639,33 @@ const Strava = (() => {
   return { enabled, ready, connect, handleRedirect, enqueue, sync, render, mountSession, acct, queue, setService, openGuide };
 })();
 
+/* ---------- Grafica delle feste ---------- */
+function isFesta(d = new Date()) { const m = d.getMonth(), g = d.getDate(); return (m === 11 && g >= 8) || (m === 0 && g <= 6); }
+function renderFesta() {
+  const on = isFesta() && S.profile.festa !== false, root = document.documentElement;
+  document.querySelectorAll('.festa,.neve').forEach(x => x.remove());
+  if (on) root.dataset.festa = '1'; else delete root.dataset.festa;
+  if (on) {
+    const N = 4, luci = document.createElement('div'), neve = document.createElement('div');      // N festoni con 5 luci l'uno
+    luci.className = 'festa'; neve.className = 'neve';
+    luci.setAttribute('aria-hidden', 'true'); neve.setAttribute('aria-hidden', 'true');
+    let path = 'M0 2', dots = '';
+    for (let k = 0; k < N; k++) {
+      path += ` Q${(k + 0.5) * 100 / N} 26 ${(k + 1) * 100 / N} 2`;
+      for (let j = 0; j < 5; j++) { const u = (j + 0.5) / 5; dots += `<i style="left:${(k + u) * 100 / N}%;top:${2 + 48 * u * (1 - u)}px;animation-delay:-${(k * 5 + j) * 1.7 % 5}s"></i>`; }
+    }
+    luci.innerHTML = `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><path d="${path}"/></svg>${dots}`;
+    neve.innerHTML = Array.from({ length: 14 }, (_, i) => { const z = 3 + i % 3 * 1.5, t = 22 + i * 5 % 17; return `<i style="left:${(i * 37 + 5) % 100}%;width:${z}px;height:${z}px;animation-duration:${t}s;animation-delay:-${i * 7 % t}s"></i>`; }).join('');
+    document.body.append(luci, neve);
+  }
+  if (R.wk || R.data) renderRide(true);
+}
+
 /* ---------- UI: Profilo ---------- */
 function renderProfile() {
   const P = S.profile;
   $('pName').value = P.name; $('pFtp').value = P.ftp; $('pW').value = P.weight; $('pHr').value = P.hrMax;
-  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pVoiceRate').value = String(P.voiceRate || 1); $('pCheer').checked = P.cheer !== false;
+  $('pCoach').value = P.coachPhone; $('pCoachMail').value = P.coachEmail || ''; $('pHrWarn').checked = !!P.hrWarnOff; $('pMsg').value = P.endMsg; $('pSound').checked = P.sound; $('pVoice').checked = P.voice !== false; $('pVoiceRate').value = String(P.voiceRate || 1); $('pCheer').checked = P.cheer !== false; $('pFesta').checked = P.festa !== false; $('pFestaRow').hidden = !isFesta();
   $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
   const lo = [0, 0.55, 0.75, 0.9, 1.05, 1.2, 1.5];
   $('pZones').innerHTML = Core.ZONES.map((z, i) => `<div class="pz"><i class="dot" style="background:${z.color}"></i><span>Z${i + 1} ${z.name}</span><em>${i === 6 ? `oltre ${Math.round(lo[i] * P.ftp)} W` : `${Math.round(lo[i] * P.ftp)}–${Math.round(z.max * P.ftp) - 1} W`}</em></div>`).join('');
@@ -2654,12 +2681,12 @@ function bindProfile() {
   const save = () => {
     const P = S.profile, n = (id, a, b, d) => { const v = parseFloat($(id).value); return isFinite(v) ? clamp(Math.round(v), a, b) : d; };
     P.name = $('pName').value.trim(); P.ftp = n('pFtp', 40, 600, P.ftp); P.weight = n('pW', 30, 150, P.weight); P.hrMax = n('pHr', 120, 230, P.hrMax);
-    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked;
+    P.coachPhone = $('pCoach').value.trim(); P.coachEmail = $('pCoachMail').value.trim(); P.hrWarnOff = $('pHrWarn').checked; P.endMsg = $('pMsg').value.trim(); P.sound = $('pSound').checked; P.voice = $('pVoice').checked; P.voiceRate = +$('pVoiceRate').value || 1; P.cheer = $('pCheer').checked; P.festa = $('pFesta').checked;
     store.set('profile', P);
     $('pWkg').textContent = P.ftp && P.weight ? `${fmt(P.ftp / P.weight, 2)} W/kg` : '';
-    if (!P.voice) hush(); renderVoiceBtn();
+    if (!P.voice) hush(); renderVoiceBtn(); renderFesta();
   };
-  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
+  ['pName', 'pFtp', 'pW', 'pHr', 'pCoach', 'pCoachMail', 'pHrWarn', 'pMsg', 'pSound', 'pVoice', 'pCheer', 'pFesta', 'pVoiceRate'].forEach(id => $(id).addEventListener('change', () => { save(); renderProfile(); }));
   $('pRamp').onclick = () => { if (R.state !== 'idle') return toast('Termina prima l’allenamento in corso'); loadWorkout('p-ramp'); };
   $('pExport').onclick = async () => {
     const sessions = (await Promise.all(store.get('sessions', []).map(s => db.get('s.' + s.id)))).filter(Boolean);
@@ -2909,6 +2936,7 @@ function desktopModeHint() {
 /* ---------- Avvio ---------- */
 function init() {
   logEvent('app', `avvio ${APP_VERSION}`);
+  renderFesta();
   registerSW(); bindKeys(); migrateSessions().then(reconcileSessions).catch(e => logEvent('archivio', e.message));
   desktopModeHint();
   document.querySelector('.tabs').onclick = e => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); };
